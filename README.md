@@ -12,6 +12,16 @@ Juego 4X táctico por turnos en hexágonos. Este documento resume el código y l
 - **Pago web:** `js/payment.js` y la Edge Function `supabase/functions/paypal/`; precio configurado en cliente y servidor. Ver [`supabase/README.md`](supabase/README.md). El repositorio no acredita que PayPal esté operativo en producción.
 - **Web/PWA y wrappers:** `manifest.json`, `sw.js` y `wrappers/`. Web y paquetes nativos son destinos distintos; los paquetes no se consideran verificados.
 
+## API de QA
+
+Abre el juego con `?qa=1` o `?qa=true` para habilitar `window.federatiAPI`. Sin ese parámetro no se instala. La opción es solo una ayuda de pruebas en el cliente, **no** una medida de seguridad ni una protección contra trampas en partidas en línea o retos.
+
+- `obtenerEstadoGeneral()` devuelve la pantalla, misión de campaña (`acto-nivel`), turno, facción activa, objetivo, territorio, recursos y cajón abierto. Los recursos y balances corresponden a toda la facción, no a una provincia seleccionada. Sin partida, esos datos son `null`.
+- `obtenerEstado()` devuelve `turno`, `recursos` (`oro`, `trigo`, `madera`), `casillasControladas` y `estadoPartida` (`jugando`, `victoria` o `derrota`). Sin partida activa lanza un error.
+- `obtenerMapa()` devuelve únicamente casillas exploradas. `edificio` es el nombre o `null`; `recurso` identifica el recurso del terreno, si lo hay. `px` y `py` son coordenadas CSS del viewport para el centro lógico de clic, actualizadas con la cámara; pueden quedar fuera del viewport. `visible` distingue visión actual de terreno explorado: fuera de visión, el dueño, aislamiento, edificio, unidad y acción son `null` para no revelar cambios ocultos. El ataque y defensa de las unidades son valores base con veterancia, sin modificadores de combate por terreno.
+- `accionValida` indica `mover`, `atacar`, `construir` o `null`; otras acciones no están representadas. Un clic puede abrir un diálogo para elegir entre acciones alternativas. Mientras un diálogo bloquea el tablero, durante otro turno o fuera de visión, es `null`.
+- `clicHexagono(q, r)` llama al mismo controlador que el tablero; `centrarEn(q, r)` centra la cámara. Ambas rechazan coordenadas inexistentes o no exploradas sin distinguirlas. `ok: true` confirma la entrega del clic, no que una acción de juego haya tenido éxito; consulta el estado posterior.
+
 ## Desarrollo y comprobaciones
 
 Requiere Node.js 18 o posterior. Desde la raíz del proyecto, tras instalar dependencias:

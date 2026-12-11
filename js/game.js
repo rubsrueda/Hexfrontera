@@ -99,7 +99,7 @@
       }
     });
     const st = { sel: -1, opts: new Map(), pending: null, drawer: null, busy: false, focus: -1, evPtr: g.events.length, bubbles: [] };
-    cur = { g, st };
+    cur = { g, st, playerSeat: () => P, objectiveText: () => goalText(g) };
     // Contrato para la telemetría (js/telemetry.js): si el runtime revienta,
     // el interceptor llama a serialize() para volcar una copia de emergencia.
     G.gameEngine = {
