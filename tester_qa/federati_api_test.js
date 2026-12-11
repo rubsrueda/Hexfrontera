@@ -129,6 +129,26 @@ HF.onlineResult = () => ({ won: false });
 assert.strictEqual(api.obtenerEstado().estadoPartida, 'derrota');
 g.online = null;
 
+// Compatibilidad con tableros antiguos aún presentes en la caché del navegador.
+ctx.playerSeat = 1;
+g.mySeat = 0;
+g.cur = 1;
+assert.strictEqual(api.obtenerEstado().casillasControladas, 2);
+assert.strictEqual(api.obtenerMapa().find(c => c.q === 0).dueno, 'rival');
+assert.strictEqual(api.clicHexagono(0, 0).ok, true);
+delete ctx.playerSeat;
+delete ctx.objectiveText;
+g.mySeat = 1;
+g.goal = { type: 'territory', n: 14 };
+assert.strictEqual(api.obtenerEstadoGeneral().objetivoTexto, 'Controla 14 casillas');
+assert.strictEqual(api.obtenerEstado().casillasControladas, 2);
+assert.strictEqual(api.clicHexagono(0, 0).ok, true);
+delete g.mySeat;
+g.cur = 0;
+assert.strictEqual(api.obtenerEstado().casillasControladas, 1);
+ctx.playerSeat = () => 0;
+ctx.objectiveText = () => 'Controla 14 casillas';
+
 const first = api.obtenerMapa().find(c => c.q === 3);
 board.zoomAt(2, 200, 150);
 const zoomed = api.obtenerMapa().find(c => c.q === 3);

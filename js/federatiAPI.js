@@ -12,6 +12,21 @@
   const units = { INF: 'infanteria', ENG: 'ingeniero', ARC: 'arquero', CAB: 'caballeria', SIE: 'asedio', BAR: 'barco' };
   const actions = { move: 'mover', atk: 'atacar', shoot: 'atacar', siege: 'atacar' };
 
+  function playerSeat(ctx) {
+    const seat = typeof ctx.playerSeat === 'function' ? ctx.playerSeat()
+      : ctx.playerSeat == null ? (ctx.g.mySeat || 0) : ctx.playerSeat;
+    if (!Number.isInteger(seat) || !ctx.g.f[seat]) throw new Error('Facción del jugador no válida');
+    return seat;
+  }
+
+  function objectiveText(ctx) {
+    if (typeof ctx.objectiveText === 'function') return ctx.objectiveText();
+    const gl = ctx.g.goal || {};
+    return { conquer: 'Conquista: elimina todas las ciudades rivales', survive: `Sobrevive hasta el turno ${gl.n}`,
+      gold: `Reúne ${gl.n} de oro`, territory: `Controla ${gl.n} casillas`,
+      city: `Ten ${gl.n} ciudades`, maxTurns: `Gana antes del turno ${gl.n}` }[gl.type] || 'Conquista';
+  }
+
   function findCell(ctx, q, r) {
     if (!Number.isInteger(q) || !Number.isInteger(r)) return null;
     return ctx.g.cells.find(c => c && c.q === q && c.r === r && explored(ctx.g, c)) || null;
@@ -34,7 +49,7 @@
     const modal = G.document.getElementById('modal');
     if (ctx.st.busy || ctx.g.over || (modal && !modal.classList.contains('hidden'))) return false;
     if (Array.from(G.document.querySelectorAll('[aria-modal="true"]')).some(el => el.getClientRects().length)) return false;
-    if (!ctx.g.online) return ctx.g.cur === ctx.playerSeat();
+    if (!ctx.g.online) return ctx.g.cur === playerSeat(ctx);
     const room = HF.online && HF.online.room();
     return !!room && (room.game_phase === 'SIMULTANEOUS' ||
       (room.game_phase === 'TURN_BASED' && room.active_player === HF.online.playerId()));
@@ -86,7 +101,7 @@
     obtenerEstado: () => {
       const ctx = current();
       if (!ctx) throw new Error('No hay una partida activa');
-      const g = ctx.g, seat = ctx.playerSeat();
+      const g = ctx.g, seat = playerSeat(ctx);
       const stock = HF.stockFor(g, g.f[seat], null);
       const result = g.online ? HF.onlineResult(g, seat) : g.over;
       return {
@@ -103,14 +118,14 @@
         faccionActiva: null, objetivoTexto: null, casillasControladas: null,
         recursos: null, menuAbierto: 'ninguno'
       };
-      const g = ctx.g, seat = ctx.playerSeat(), f = g.f[seat], meta = g.meta || {};
+      const g = ctx.g, seat = playerSeat(ctx), f = g.f[seat], meta = g.meta || {};
       const stock = HF.stockFor(g, f, null), pv = HF.preview(g, f, null);
       const result = g.online ? HF.onlineResult(g, seat) : g.over;
       return {
         pantallaActual: result ? (result.won ? 'victoria' : 'derrota') : 'tablero',
         misionId: g.mode === 'campaign' && Number.isInteger(meta.act) && Number.isInteger(meta.level)
           ? (meta.act + 1) + '-' + (meta.level + 1) : null,
-        turno: g.turn, faccionActiva: activeFaction(ctx, seat), objetivoTexto: ctx.objectiveText(),
+        turno: g.turn, faccionActiva: activeFaction(ctx, seat), objetivoTexto: objectiveText(ctx),
         casillasControladas: g.cells.filter(c => c && c.o === seat).length,
         recursos: {
           oro: stock.gold, oroBalance: pv.inc.gold - pv.upkeepGold - (pv.loan || 0),
@@ -123,7 +138,7 @@
     obtenerMapa: () => {
       const ctx = current();
       if (!ctx) return [];
-      const seat = ctx.playerSeat();
+      const seat = playerSeat(ctx);
       return ctx.g.cells.filter(c => c && explored(ctx.g, c)).map(c => snapshotCell(ctx, c, seat));
     },
     clicHexagono: (q, r) => {
