@@ -386,6 +386,16 @@
       maxShips: 2, shipFromTurn: 3,           // barcos de transporte de la IA
       settlementsBase: 3, settlementsPerTurns: 10,
       foodReserve: 30
+    },
+    // Sistema de Veteranía: umbrales de experiencia y bonos.
+    veterancy: {
+      xKill: 25,        // XP por enemigo eliminado en combate
+      city: 25,         // XP por capturar ciudad capital
+      bastion: 20,      // XP por capturar bastión
+      village: 15,      // XP por capturar pueblo/aldea
+      turnStart: 5,     // XP + al inicio de turno por unidad propia
+      veteranThreshold: 75, // XP mínima para poder abrir panel de veterano
+      minStat: 1        // mínimo absoluto para atk/def/mv tras trade-off
     }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

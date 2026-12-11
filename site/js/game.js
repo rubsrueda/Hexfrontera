@@ -25,6 +25,13 @@
     return { conquer: 'Conquista: elimina todas las ciudades rivales', survive: `Sobrevive hasta el turno ${gl.n}`, gold: `Reúne ${gl.n} de oro`, territory: `Controla ${gl.n} casillas`, city: `Ten ${gl.n} ciudades`, maxTurns: `Gana antes del turno ${gl.n}` }[gl.type] || 'Conquista';
   };
 
+  HF.onlineResult = function (g, seat) {
+    if (!g.online || !g.f[seat]) return null;
+    if (g.over) return { won: g.over.winner === seat, reason: g.over.reason };
+    if (g.f[seat].alive === false) return { won: false, reason: 'Tu civilización ha caído' };
+    return null;
+  };
+
   // Resumen de una facción para el marcador: reservas y neto por recurso,
   // ejército y su desglose, mantenimiento, territorio, estructuras y estado de
   // la capital. Se expone para poder probarlo sin navegador.
@@ -55,6 +62,7 @@
   };
 
   HF.startGame = function (g) {
+    if (!(g.startedAt > 0)) g.startedAt = Date.now();
     // Facción que controla este cliente (0 en local; asiento en multijugador).
     let P = g.mySeat || 0;
     if (typeof document !== 'undefined' && document.body && document.body.classList) document.body.classList.remove('hub-bg');
@@ -86,7 +94,9 @@
       // Mismo ámbito que la barra: si hay una provincia seleccionada, el
       // detalle es de esa provincia (antes abría siempre el total de la
       // facción y los números no coincidían con los de arriba).
-      showResourceDetail(chip && chip.dataset ? chip.dataset.res : 'gold', !(st.prov >= 0));
+      if (showResourceDetail(chip && chip.dataset ? chip.dataset.res : 'gold', !(st.prov >= 0)) && HF.banter) {
+        HF.banter.noteDiscovery(g, 'resourcesViewed');
+      }
     });
     const st = { sel: -1, opts: new Map(), pending: null, drawer: null, busy: false, focus: -1, evPtr: g.events.length, bubbles: [] };
     cur = { g, st };
@@ -108,7 +118,23 @@
     if (HF.bgm) { HF.bgm.start(); HF.bgm.update(g); }
     cur.board = board; HF.cur = () => cur;
     if (HF.replays) HF.replays.init(g);
-    if (HF.banter) HF.banter.init(g);
+    if (HF.banter) {
+      HF.banter.init(g);
+      HF.banter.recordMap(g);
+    }
+    let discoveryTimer = null;
+    if (g.online && HF.banter) {
+      discoveryTimer = setInterval(() => {
+        if (g.over) { clearInterval(discoveryTimer); discoveryTimer = null; return; }
+        HF.banter.triggerDiscoveries(g);
+      }, 2200);
+    }
+
+    // Abrir panel de gestión de veteranos si hay unidades con XP >= 75
+    const veterans = HF.checkVeterans(g, P);
+    if (veterans.length > 0 && g.cur === P && !g.over) {
+      veteranModal(g, P);
+    }
 
     function nextIdleUnit(g) {
       // Solo unidades con las DOS acciones intactas: mover y atacar.
@@ -193,7 +219,11 @@
       };
       bump('upkGold', 'gold', upGold); bump('upkFood', 'food', upFood);
       st.upk = { gold: upGold, food: upFood };
-      q('#bUndo').disabled = !HF.canUndo(g);
+      const onlineV5 = !!(g.online && HF.online && HF.online.room() &&
+        Number((HF.online.room().setup_json || {}).turns_version) === 5);
+      q('#bUndo').disabled = onlineV5 || !HF.canUndo(g);
+      if (onlineV5) q('#bUndo').title = HF.lang() === 'en'
+        ? 'Undo is unavailable in online matches' : 'Deshacer no está disponible en partidas online';
       q('#bEnd').disabled = st.busy || !!g.over;
     }
     function overlay() {
@@ -223,15 +253,24 @@
       }
       board.draw();
     }
-    function refresh() {
+    let onlineResultShown = false;
+    function refresh(onlineConfirmed) {
       if (g.online) g.cur = P;
       sync(); hud(); overlay();
       if (HF.replays) HF.replays.touch(g);
-      if (HF.bgm) HF.bgm.update(g);
+      if (HF.bgm && !onlineResultShown) HF.bgm.update(g);
       // Pánico logístico al empezar un turno en déficit (una vez por turno).
       if (HF.banter && g.f[P] && g.f[P].deficit && g._banterPanicTurn !== g.turn) {
         g._banterPanicTurn = g.turn;
         HF.banter.triggerSupplyPanic(g);
+      }
+      if (HF.banter) HF.banter.triggerDiscoveries(g);
+      if (onlineConfirmed && !onlineResultShown) {
+        const result = HF.onlineResult(g, P);
+        if (result) {
+          onlineResultShown = true;
+          showEnd(result);
+        }
       }
     }
     function clearSel() { st.sel = -1; st.opts = new Map(); }
@@ -272,10 +311,14 @@
       const c = g.cells[i];
       if (!HF.visible(g, i) && g.fogMap[i] === 0) return 'Territorio inexplorado';
       let t = `${HF.TNAME[c.t]}${c.b ? ' · ' + HF.BICON[c.b] + (c.city || HF.BNAME[c.b]) : ''}${c.res ? ' · ' + ['', 'Oro', 'Trigo', 'Madera'][c.res] : ''}`;
+      if (c.br) t += ' · 🌉 puente';
       t += c.o >= 0 ? ` · ${HF.crestHTML(g.f[c.o].crest, 16)} ${HF.esc(g.f[c.o].name)}${(c.sup && c.iso !== g.turn) ? '' : ' · AISLADO'}` : ' · Neutral';
       if (c.u && (c.u.owner === P || HF.visible(g, i))) t += ` · ${HF.UNITS[c.u.type].icon}${HF.UNITS[c.u.type].name} N${c.u.tier}`;
       if (c.u && c.u.owner === P) t += ` · 👣${c.u.mv > 0 ? '✔' : '✖'} ⚔${c.u.at > 0 ? '✔' : '✖'}`;
       if (c.u && c.u.owner === P && HF.unitRange) t += ` · alcance ${HF.unitRange(g, c.u, c)}`;
+      if (c.u && c.u.owner === P && c.u.type === 'ENG' && HF.CFG.engineer) {
+        t += ` · 🎒 ${HF.t('SUPPLY_CARGO')} ${c.u.supply | 0}/${HF.CFG.engineer.supplyTurns}`;
+      }
       if (c.u && c.u.owner === P) { const D = HF.UNITS[c.u.type], k = Math.min(c.u.tier, D.up.length) - 1; t += ` · paga ${costIcon('gold')}${D.upGold[k]} ${costIcon('food')}${D.up[k]}`; }
       if (c.u && c.u.cargo && (c.u.owner === P || HF.visible(g, i))) { const k = c.u.cargo; t += ` · ⚓ lleva ${HF.UNITS[k.type].icon}${HF.UNITS[k.type].name} N${k.tier}${c.u.owner === P ? ' 👣' + (k.mv > 0 ? '✔' : '✖') : ''}`; }
       if (c.wonder) t += ` · 🏛 Pirámide${c.o >= 0 ? ' ' + (g.f[c.o].wonderTurns || 0) + '/' + HF.CFG.doctrine.wonderStandTurns : ''}`;
@@ -311,14 +354,25 @@
       const unitVisible = c && c.u && (c.u.owner === P || HF.visible(g, i));
       const bd = c && (unitVisible || (c.b && HF.BDEF[c.b])) ? HF.defenseBreakdown(g, i) : null;
       const canCargo = !!(c && c.o === P && HF.cargoDests && HF.cargoDests(g, g.f[P], i).length);
+      const E = HF.CFG.engineer;
+      const myEng = !!(c && c.u && c.u.owner === P && c.u.type === 'ENG' && g.cur === P && !g.over);
+      const canBridge = !!(myEng && !c.br && !c.b && E && E.bridge.terrains.indexOf(c.t) >= 0 &&
+        (c.o === P || c.o === -1) && c.u.at > 0);
+      const canUnbridge = !!(myEng && c.br && c.u.at > 0);
       q('#info').innerHTML = describe(i) + (extra || '') +
         (bd && bd.parts.length ? `<div class="defbreak">🛡 <b>${bd.total}</b> · ${HF.esc(bd.detail)}</div>` : '') +
         (canBank ? ` <button class="loanbtn" id="bankBtn" title="Banca de la capital">🏦 Banca</button>` : '') +
-        (canCargo ? ` <button class="loanbtn" id="cargoBtn">⛵ Enviar carga</button>` : '');
+        (canCargo ? ` <button class="loanbtn" id="cargoBtn">⛵ Enviar carga</button>` : '') +
+        (canBridge ? ` <button class="loanbtn" id="bridgeBtn">🌉 ${HF.t('BRIDGE_BUILD')}</button>` : '') +
+        (canUnbridge ? ` <button class="loanbtn" id="unbridgeBtn">💥 ${HF.t('BRIDGE_DEMOLISH')}</button>` : '');
       const cb = q('#info #cargoBtn');
       if (cb) cb.onclick = e => { e.stopPropagation(); cargoModal(i); };
       const bb = q('#info #bankBtn');
       if (bb) bb.onclick = e => { e.stopPropagation(); bankModal(i); };
+      const brb = q('#info #bridgeBtn');
+      if (brb) brb.onclick = e => { e.stopPropagation(); act(i, i, 'bridge'); };
+      const ub = q('#info #unbridgeBtn');
+      if (ub) ub.onclick = e => { e.stopPropagation(); act(i, i, 'unbridge'); };
     }
 
     // Banca de la capital: intercambio de los 3 recursos + empréstito.
@@ -421,9 +475,18 @@
         m.querySelector('#ckX').onclick = HF.closeModal;
         m.querySelector('#ckGo').onclick = () => {
           const dst = +m.querySelector('#ckDst').value;
+          const room = g.online && HF.online.room && HF.online.room();
+          if (Number(room && room.setup_json && room.setup_json.turns_version) === 5) {
+            const action = { k: 'cargo', from: fromIdx, to: dst,
+              resource: m.querySelector('#ckRes').value, quantity: +m.querySelector('#ckQty').value };
+            HF.closeModal();
+            sendOnlineAction(action);
+            return;
+          }
           const r = HF.sendCargo(g, fromIdx, dst, m.querySelector('#ckRes').value, +m.querySelector('#ckQty').value);
           HF.closeModal();
           if (!r.ok) { HF.sfx('error'); return HF.toast(r.msg); }
+          if (HF.banter) HF.banter.noteDiscovery(g, 'cargoSent');
           HF.sfx('good');
           const dest = g.cells[dst] && g.cells[dst].city;
           HF.toast(`⛵ ${r.qty} rumbo a ${dest || 'el puerto'}`);
@@ -431,6 +494,112 @@
         };
       });
     }
+
+    // Criterio de elegibilidad de veteranos: XP >= 75 (umbral configurable).
+    // Con XP en [75, 100) solo "sale" si el dado de 3 caras da 3;
+    // con XP >= 100 siempre sale.
+    HF.eligibleVeterans = function (g, playerId) {
+      const V = HF.CFG.veterancy || {};
+      const threshold = V.veteranThreshold != null ? V.veteranThreshold : 75;
+      const out = [];
+      for (const c of g.cells) {
+        if (!c || !c.u || c.u.owner !== playerId) continue;
+        const xp = c.u.xp || 0;
+        if (xp < threshold) continue;
+        if (xp >= 100 || Math.floor(Math.random() * 3) + 1 === 3) out.push(c.i);
+      }
+      return out;
+    };
+
+    // Panel de gestión de veteranos: unidades con XP ≥ 75, tirada de D3,
+    // opciones de trade-off (subir un atributo / bajar otro) y ascenso de nivel.
+    // Abre al inicio de turno si hay veteranos elegibles.
+    function veteranModal(g, playerId, cellIds) {
+      const P = playerId;
+      const V = HF.CFG.veterancy || { veteranThreshold: 75, minStat: 1 };
+      const ids = cellIds || (HF.eligibleVeterans ? HF.eligibleVeterans(g, P) : HF.checkVeterans(g, P));
+      if (!ids || !ids.length) return;
+      const rows = [];
+      for (const ci of ids) {
+        const c = g.cells[ci], u = c && c.u;
+        if (!u) continue;
+        if (!u.vet) u.vet = { atk: 0, def: 0, mv: 0 };
+        const st = HF.unitStats(g, u.type, u.tier, u.owner);
+        const atkVal = (st.atk || 0) + (u.vet.atk || 0);
+        const defVal = (st.def || 0) + (u.vet.def || 0);
+        const mvVal  = (st.move || 0) + (u.vet.mv || 0);
+        const canPromote = u.tier < 4 && !(u.type === 'ENG' && HF.CFG.engineer && HF.CFG.engineer.singleTier);
+        rows.push({ ci, u, atkVal, defVal, mvVal, canPromote });
+      }
+      if (!rows.length) return;
+      const attrLabel = { atk: 'Atq', def: 'Def', mv: 'Mov' };
+      const html = `<h3>⭐ Gestión de veteranos — Turno ${g.turn}</h3>
+        <div class="small" style="margin-bottom:8px">Unidades con XP ≥ ${V.veteranThreshold}. Sube un atributo +1 y baja otro −1, o asciende de nivel (XP → 0).</div>
+        ${rows.map(r => {
+          const u = r.u;
+          const canDown = {
+            atk: r.atkVal > V.minStat,
+            def: r.defVal > V.minStat,
+            mv:  r.mvVal  > V.minStat
+          };
+          return `<div class="veteran-card" data-ci="${r.ci}" style="border:1px solid #444;border-radius:6px;padding:8px;margin-bottom:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <b>${u.type} N${u.tier}</b>
+              <span class="small">XP: ${u.xp}</span>
+            </div>
+            <div style="margin:6px 0">Nombre: <input class="veteran-name" type="text" maxlength="24" value="${HF.esc(u.name || '')}" placeholder="Veterano de..." style="width:70%"></div>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:4px">
+              <div>
+                <b>Subir +1</b><br>
+                <label><input type="radio" name="up_${r.ci}" value="atk"> ${attrLabel.atk} (${r.atkVal})</label>
+                <label><input type="radio" name="up_${r.ci}" value="def"> ${attrLabel.def} (${r.defVal})</label>
+                <label><input type="radio" name="up_${r.ci}" value="mv">  ${attrLabel.mv}  (${r.mvVal})</label>
+              </div>
+              <div>
+                <b>Bajar −1</b><br>
+                <label><input type="radio" name="down_${r.ci}" value="atk" ${canDown.atk ? '' : 'disabled'}> ${attrLabel.atk} (${r.atkVal})${!canDown.atk ? ' — mínimo' : ''}</label>
+                <label><input type="radio" name="down_${r.ci}" value="def" ${canDown.def ? '' : 'disabled'}> ${attrLabel.def} (${r.defVal})${!canDown.def ? ' — mínimo' : ''}</label>
+                <label><input type="radio" name="down_${r.ci}" value="mv"  ${canDown.mv ? '' : 'disabled'}> ${attrLabel.mv}  (${r.mvVal})${!canDown.mv ? ' — mínimo' : ''}</label>
+              </div>
+            </div>
+            ${r.canPromote ? `<label style="display:block;margin-top:6px"><input type="checkbox" class="vet-promote" data-ci="${r.ci}"> Ascender a N${u.tier + 1} (XP → 0)</label>` : ''}
+          </div>`;
+        }).join('')}
+        <div class="row" style="margin-top:8px">
+          <button id="vetApply" class="pri grow">Aplicar</button>
+          <button id="vetPostpone">Posponer</button>
+        </div>`;
+      HF.modal(html, m => {
+        const byCi = {}; for (const r of rows) byCi[r.ci] = r;
+        const applyBtn = m.querySelector('#vetApply');
+        const postponeBtn = m.querySelector('#vetPostpone');
+        postponeBtn.onclick = () => HF.closeModal();
+        applyBtn.onclick = () => {
+          for (const card of m.querySelectorAll('.veteran-card')) {
+            const ci = +card.dataset.ci, r = byCi[ci]; if (!r) continue;
+            const nameInput = card.querySelector('.veteran-name');
+            if (nameInput) HF.setVeteranName(g, ci, nameInput.value);
+            const promoteChk = card.querySelector('.vet-promote');
+            if (promoteChk && promoteChk.checked) {
+              if (r.u.tier < 4) { r.u.tier++; r.u.xp = 0; }
+              continue;
+            }
+            const upSel = card.querySelector('input[name="up_' + ci + '"]:checked');
+            const downSel = card.querySelector('input[name="down_' + ci + '"]:checked');
+            if (!upSel || !downSel || upSel.value === downSel.value) continue;
+            const upK = upSel.value, downK = downSel.value;
+            r.u.vet[upK] = (r.u.vet[upK] || 0) + 1;
+            r.u.vet[downK] = (r.u.vet[downK] || 0) - 1;
+            r.u.xp = 0;
+          }
+          HF.closeModal();
+          refresh();
+          HF.sfx('good');
+        };
+      });
+    }
+    // Exponer para que engine.js (startTurn) pueda invocar el modal de veteranos al iniciar turno.
+    HF.veteranModal = veteranModal;
 
     // Detalle de recursos: un grid legible de conceptos (filas) contra recursos
     // (columnas: oro, trigo y madera). Dos bloques paralelos —Ingresos y
@@ -443,10 +612,11 @@
     function showResourceDetail(resKey, totalFaction) {
       // Un fallo al calcular el desglose no puede quedarse en silencio: antes
       // cualquier excepción dejaba el clic sin pantalla y sin aviso.
-      try { resourceDetailModal(resKey, totalFaction); }
+      try { return resourceDetailModal(resKey, totalFaction) === true; }
       catch (err) {
         console.error('[detalle de recursos]', err);
         HF.toast(HF.lang() === 'en' ? 'The resource detail could not be opened' : 'No se pudo abrir el detalle de recursos', 2600);
+        return false;
       }
     }
     function resourceDetailModal(resKey, totalFaction = false) {
@@ -566,6 +736,7 @@
         <br><button id="resClose" class="pri" style="width:100%">${HF.t('CLOSE')}</button>`;
 
       HF.modal(html, m => { const b = m.querySelector('#resClose'); if (b) b.onclick = HF.closeModal; });
+      return true;
     }
 
     // Barks diegéticos: 40% al tocar una unidad propia.
@@ -602,11 +773,14 @@
     // acciones alternativas sobre la misma casilla (mover/atacar vs. trampa/incendiar/sobornar)
     function chooseAction(from, to, o) {
       const D = HF.CFG.doctrine, RES = { gold: 'oro', food: 'comida', wood: 'madera' };
+      const BC = (HF.CFG.engineer && HF.CFG.engineer.bridge && HF.CFG.engineer.bridge.cost) || {};
       const lbl = {
         atk: '⚔ Atacar', move: '➡ Mover', chop: '🪓 Talar', fuse: '🔷 Fusionar', shoot: '🏹 Disparar', siege: '💣 Asediar', board: '⚓ Embarcar',
         raid: '💰 Asaltar comercio',
         trap: `🪤 Colocar trampa (${costIcon('gold')}${D.caltropCost.gold})`, fire: '🔥 Incendiar bosque',
-        takeover: `Sobornar (${costIcon('gold')}${D.takeoverCost.gold})`, pack_camp: '⛺ Empacar campamento', wonder: `🏛 Erigir pirámide (${costIcon('gold')}${D.wonderCost.gold})`
+        takeover: `Sobornar (${costIcon('gold')}${D.takeoverCost.gold})`, pack_camp: '⛺ Empacar campamento', wonder: `🏛 Erigir pirámide (${costIcon('gold')}${D.wonderCost.gold})`,
+        bridge: `🌉 ${HF.t('BRIDGE_BUILD')} (${costIcon('wood')}${HF.CFG.engineer.bridge.cost.wood} ${costIcon('gold')}${HF.CFG.engineer.bridge.cost.gold})`,
+        unbridge: `💥 ${HF.t('BRIDGE_DEMOLISH')}`
       };
       const label = x => x.k === 'raid' && x.loot
         ? `${lbl.raid} (+${x.loot} ${RES[x.res] || 'oro'})`
@@ -618,7 +792,36 @@
       });
     }
 
+    async function sendOnlineAction(action) {
+      st.busy = true;
+      try {
+        const result = await HF.online.submit(action);
+        HF.toast(result.ok ? (result.pending ? 'Acción enviada; esperando validación' : (HF.lang() === 'en' ? 'Action sent' : 'Acción enviada'))
+          : (result.msg || 'No se pudo enviar la acción'));
+      } catch (e) {
+        console.error('[online] enviar acción', e);
+        HF.toast('No se pudo enviar la acción');
+      } finally {
+        st.busy = false;
+      }
+    }
+
+    async function addHostActionTime(room) {
+      if (!room || room.game_phase !== 'TURN_BASED') return;
+      st.busy = true;
+      try {
+        const result = await HF.online.hostActionTime(room.turn_started_at);
+        if (!result.ok) HF.toast(result.msg || 'No se pudo añadir tiempo al reloj');
+      } catch (e) {
+        console.error('[online] ampliar reloj', e);
+        HF.toast('No se pudo añadir tiempo al reloj');
+      } finally {
+        st.busy = false;
+      }
+    }
+
     function act(from, to, kind) {
+      if (st.busy) return;
       // En partida en red el invitado envía la acción al anfitrión; el estado
       // local se actualiza cuando llega el snapshot.
       if (g.online) {
@@ -626,9 +829,8 @@
         if (room && room.game_phase === 'TURN_BASED' && room.active_player !== HF.online.playerId()) {
           HF.toast(HF.lang() === 'en' ? 'Not your turn' : 'No es tu turno'); return;
         }
-        if (!g.online.host) {
-          HF.online.submit({ k: 'act', from, to, kind: kind || undefined });
-          HF.toast(HF.lang() === 'en' ? 'Action sent' : 'Acción enviada');
+        if (!g.online.host || Number(room && room.setup_json && room.setup_json.turns_version) === 5) {
+          sendOnlineAction({ k: 'act', from, to, kind: kind || undefined });
           clearSel(); refresh(); return;
         }
         g.cur = P;
@@ -641,7 +843,10 @@
         if (wasBastion && (kind === 'atk' || kind === 'siege')) board.burst('stone', to, 7);
         HF.sfx('error'); HF.vibrate(50); HF.toast(r.msg); return;
       }
-      if (g.online) HF.online.dirty(g);
+      if (g.online) {
+        HF.online.dirty(g);
+        addHostActionTime(HF.online.room());
+      }
       HF.sfx(r.kind === 'atk' ? 'good' : r.kind === 'raid' ? 'star' : 'click');
       // salto parabólico del soldado al moverse, talar o conquistar
       if (uBefore && !r.shot && (r.kind === 'move' || r.kind === 'chop' || (r.kind === 'atk' && g.cells[to].u))) board.hopTo(from, to, uBefore);
@@ -681,7 +886,7 @@
       else clearSel();
       pumpEvents(); refresh(); afterAction();
     }
-    function afterAction() { if (g.over) showEnd(); }
+    function afterAction() { if (g.over && !g.online) showEnd(); }
 
     function tap(i) {
       hideTip();
@@ -696,15 +901,18 @@
             if (room && room.game_phase === 'TURN_BASED' && room.active_player !== HF.online.playerId()) {
               HF.toast(HF.lang() === 'en' ? 'Not your turn' : 'No es tu turno'); return;
             }
-            if (!g.online.host) {
-              HF.online.submit(p.kind === 'unit' ? { k: 'recruit', type: p.item, i, tier } : { k: 'build', b: p.item, i });
-              st.pending = null; closeDrawer(); HF.toast(HF.lang() === 'en' ? 'Action sent' : 'Acción enviada');
+            if (!g.online.host || Number(room && room.setup_json && room.setup_json.turns_version) === 5) {
+              sendOnlineAction(p.kind === 'unit' ? { k: 'recruit', type: p.item, i, tier } : { k: 'build', b: p.item, i });
+              st.pending = null; closeDrawer();
               refresh(); return;
             }
             g.cur = P;
           }
           const r = p.kind === 'unit' ? HF.recruit(g, p.item, i, undefined, tier) : HF.build(g, p.item, i);
-          if (r.ok && g.online) HF.online.dirty(g);
+          if (r.ok && g.online) {
+            HF.online.dirty(g);
+            addHostActionTime(HF.online.room());
+          }
           st.focus = i;
           if (!r.ok) { HF.sfx('error'); HF.vibrate(50); HF.toast(r.msg); } else { HF.sfx('good'); }
           if (p.kind === 'unit') p.cells = new Set(HF.recruitCells(g, p.item, tier)); else p.cells = new Set(HF.buildCells(g, p.item));
@@ -784,15 +992,23 @@
       return rows.join('<br>');
     }
     function unitTip(type, tier) {
-      const D = HF.UNITS[type], t = tier || 1, s = HF.unitStats(g, type, t, 0);
+      const D = HF.UNITS[type], E = HF.CFG.engineer;
+      const single = type === 'ENG' && E && E.singleTier;
+      const t = single ? 1 : (tier || 1);
+      const s = HF.unitStats(g, type, t, 0);
       const k = Math.min(t, 3) - 1, cost = HF.recruitCost(g, g.f[P], type, t), rows = [];
-      rows.push(`<b>${D.icon} ${D.name} ${TIER_ROMAN[t - 1] || 'N' + t}</b>`);
+      rows.push(`<b>${D.icon} ${D.name}${single ? ' · ' + HF.t('ENG_SINGLE_TIER') : ' ' + (TIER_ROMAN[t - 1] || 'N' + t)}</b>`);
       rows.push(`⚔ Ataque <b>${s.atk}</b> · 🛡 Defensa <b>${s.def}</b> · 👣 Movimiento <b>${s.move}</b> PA`);
-      rows.push(`🎯 Alcance ${s.atkRange}${s.shoot ? ` · 🏹 Disparo ${s.shoot}` : ''}`);
+      if (s.atkRange > 0) rows.push(`🎯 Alcance ${s.atkRange}${s.shoot ? ` · 🏹 Disparo ${s.shoot}` : ''}`);
       rows.push(`Coste: ${costTxt(cost)} · Mantenimiento: ${costIcon('food')}${D.up[k]}${D.upGold[k] ? ` ${costIcon('gold')}${D.upGold[k]}` : ''}/turno`);
       rows.push(`Se recluta en: ${D.from.map(b => HF.BNAME[b]).join(', ')}`);
-      if (type === 'INF' || type === 'ENG') rows.push('En colina +1 🛡; en montaña +2 🛡');
-      if (type === 'ENG') rows.push('Cruza ríos y montañas sin camino');
+      if (type === 'INF') rows.push('En colina +1 🛡; en montaña +2 🛡');
+      if (type === 'ENG') {
+        rows.push('🌉 Construye puentes sobre río o montaña: el paso queda abierto para todos');
+        rows.push(`🎒 ${HF.t('SUPPLY_CARGO')}: ${E ? E.supplyTurns : 3} turnos incomunicado`);
+        rows.push('No ataca ni conquista territorio. Requiere escolta');
+        if (E) rows.push(`Puente: ${costTxt(E.bridge.cost)} · lo destruyen ingenieros o asedio`);
+      }
       if (type === 'ARC') rows.push(`Desde colina el disparo sube a ${D.shootHill}`);
       if (type === 'CAB') rows.push(`Carga: +${HF.CFG.combat.chargeBonus} ⚔ en llano y en línea recta`);
       if (type === 'SIE') rows.push('Asedia edificios y degrada defensas a distancia');
@@ -835,10 +1051,14 @@
         // Una tarjeta con problemas (icono, coste) no puede vaciar el cajón:
         // se pinta igualmente con el emoji y el nombre.
         try {
-          const p = pend && pend.item === t ? pend : null, tier = p ? (p.tier || 1) : 1;
+          const p = pend && pend.item === t ? pend : null;
+          const single = t === 'ENG' && HF.CFG.engineer && HF.CFG.engineer.singleTier;
+          const tier = single ? 1 : (p ? (p.tier || 1) : 1);
           const c = HF.recruitCost(g, f, t, tier);
-          return `<div class="ucard"><button data-u="${t}" class="${p ? 'sel' : ''}" style="${afford(c) ? '' : 'opacity:.5'}">${HF.art.html('unit', t, U.icon)} ${U.name}<small>${cs(c)}</small></button>
-          <div class="tierpill">${[1, 2, 3].map(k => `<button data-u="${t}" data-tier="${k}" class="${p && (p.tier || 1) === k ? 'sel' : ''}">${['I', 'II', 'III'][k - 1]}</button>`).join('')}</div></div>`;
+          const pill = single
+            ? `<div class="tierpill single">${HF.t('ENG_SINGLE_TIER')}</div>`
+            : `<div class="tierpill">${[1, 2, 3].map(k => `<button data-u="${t}" data-tier="${k}" class="${p && (p.tier || 1) === k ? 'sel' : ''}">${['I', 'II', 'III'][k - 1]}</button>`).join('')}</div>`;
+          return `<div class="ucard"><button data-u="${t}" class="${p ? 'sel' : ''}" style="${afford(c) ? '' : 'opacity:.5'}">${HF.art.html('unit', t, U.icon)} ${U.name}<small>${cs(c)}</small></button>${pill}</div>`;
         } catch (e) {
           console.error('[drawer] no se pudo pintar la unidad ' + t, e);
           return `<div class="ucard"><button data-u="${t}">${U.icon || '❔'} ${U.name || t}</button></div>`;
@@ -848,8 +1068,9 @@
         const type = b.dataset.u, explicit = !!b.dataset.tier;
         bindTip(b, () => unitTip(type, explicit ? +b.dataset.tier : (pend && pend.item === type ? (pend.tier || 1) : 1)));
         b.onclick = () => {
-          let tier = explicit ? +b.dataset.tier : 1;
-          if (!explicit) {
+          const single = type === 'ENG' && HF.CFG.engineer && HF.CFG.engineer.singleTier;
+          let tier = single ? 1 : (explicit ? +b.dataset.tier : 1);
+          if (!explicit && !single) {
             const now = performance.now();
             if (st.lastPick && st.lastPick.type === type && now - st.lastPick.t < 420) tier = Math.min(3, (st.lastPick.tier || 1) + 1);
             st.lastPick = { type, tier, t: now };
@@ -882,6 +1103,7 @@
     let viewIdx = 0;
     q('#bView').onclick = () => {
       viewIdx = (viewIdx + 1) % VIEWS.length;
+      if (HF.banter) HF.banter.noteDiscovery(g, 'mapViewsChanged');
       const v = VIEWS[viewIdx];
       board.viewMode = v.key;
       q('#bView').innerHTML = `${viewHTML(v)}<small>${v.name}</small>`;
@@ -901,7 +1123,11 @@
       } else if (st.sel < 0) info(goalText(g));
       board.draw();
     };
-    q('#bUndo').onclick = () => { if (HF.undo(g)) { HF.sfx('click'); clearSel(); st.pending = null; refresh(); drawerRender(); } };
+    q('#bUndo').onclick = () => {
+      const room = g.online && HF.online && HF.online.room();
+      if (room && Number((room.setup_json || {}).turns_version) === 5) return;
+      if (HF.undo(g)) { HF.sfx('click'); clearSel(); st.pending = null; refresh(); drawerRender(); }
+    };
     q('#bNext').onclick = () => { nextIdleUnit(g); };
 
     // ----- turnos -----
@@ -919,7 +1145,7 @@
     // El puente de plataforma (js/platform.js) guarda por aquí antes de que el
     // sistema suspenda o cierre el proceso.
     HF.requestSave = save;
-    q('#bEnd').onclick = () => {
+    q('#bEnd').onclick = async () => {
       if (st.busy || g.over) return;
       if (g.online) {
         // En red no se cierra el turno local: en simultáneo cada jugador marca
@@ -927,10 +1153,13 @@
         const room = HF.online.room && HF.online.room();
         if (room && room.game_phase === 'TURN_BASED') {
           if (room.active_player !== HF.online.playerId()) { HF.toast(HF.lang() === 'en' ? 'Wait for your turn' : 'Espera tu turno'); return; }
-          HF.online.endTurn();
+          const result = await HF.online.endTurn();
+          if (!result.ok) { HF.toast(result.msg || 'No se pudo entregar el turno'); return; }
+          if (HF.banter) HF.banter.noteDiscovery(g, 'turnEnded');
           HF.toast(HF.lang() === 'en' ? 'Turn ended' : 'Turno entregado', 1500);
         } else {
-          HF.online.ready();
+          const result = await HF.online.ready();
+          if (!result.ok) { HF.toast(result.msg || 'No se pudo confirmar el turno'); return; }
           HF.toast(HF.lang() === 'en' ? '✅ Ready — waiting for the others' : '✅ Listo — esperando a los demás', 1500);
         }
         return;
@@ -953,6 +1182,7 @@
       try { HF.store.del('session_in_game'); } catch (e) { }
       if (g._onlineStop) { try { g._onlineStop(); } catch (e) { } g._onlineStop = null; }
       if (g._clockStop) { try { g._clockStop(); } catch (e) { } g._clockStop = null; }
+      if (discoveryTimer) { clearInterval(discoveryTimer); discoveryTimer = null; }
       if (HF.banter) HF.banter.stop();
       HF.bubbleAt = null;
       HF.requestSave = null;
@@ -964,14 +1194,24 @@
       g._setSeat = seat => { P = seat; };
       g._onlineStop = HF.online.bind(g, refresh);
       console.info('[online] asiento', P + 1, g.online.host ? 'anfitrión' : 'invitado', 'jugador', HF.online.playerId());
-      // Reloj del jugador activo (banco de 210 s, +3 s por acción).
+      // Reloj del jugador activo.
       let clockId = 0;
       const tickClock = () => {
         const el = q('#clock'); if (!el) return;
         const room = HF.online.room && HF.online.room();
-        if (!room || room.game_phase !== 'TURN_BASED') { el.textContent = ''; return; }
+        if (!room) { el.textContent = ''; return; }
+        const v5 = Number(room.setup_json && room.setup_json.turns_version) === 5;
+        if (v5 && room.game_phase === 'SIMULTANEOUS') {
+          const me = HF.online.me(room);
+          const remaining = HF.online.timeLeft(room, HF.online.playerId());
+          el.textContent = me && me.is_ready ? 'Turno terminado' :
+            (remaining == null ? 'Reloj no disponible' : 'Tu turno · ⏱' + HF.online.fmtTime(remaining));
+          return;
+        }
+        if (room.game_phase !== 'TURN_BASED') { el.textContent = ''; return; }
         const act = (room.players_data || []).find(p => p.player_id === room.active_player);
-        el.textContent = '⏱' + HF.online.fmtTime(act ? HF.online.timeLeft(room, act.player_id) : null);
+        const mine = act && act.player_id === HF.online.playerId();
+        el.textContent = (mine ? 'Tu turno · ' : 'Turno rival · ') + '⏱' + HF.online.fmtTime(act ? HF.online.timeLeft(room, act.player_id) : null);
       };
       clockId = setInterval(tickClock, 1000); tickClock();
       g._clockStop = () => clearInterval(clockId);
@@ -1062,12 +1302,18 @@
         m.querySelectorAll('[data-sc]').forEach(el => el.onclick = () => el.classList.toggle('open'));
       });
     }
-    q('#board').onclick = scoreboard;
+    q('#board').onclick = () => {
+      if (HF.banter) HF.banter.noteDiscovery(g, 'resourcesViewed');
+      scoreboard();
+    };
     // DIPLOMACIA: el panel se abre como modal propio. Antes se inyectaba en
     // #info, que tiene pointer-events:none (botones muertos) y se repinta en
     // cada clic sobre el mapa, así que la pantalla "desaparecía".
     q('#bDiplomacy')?.addEventListener('click', () => {
-      if (HF.DiplomacyUI) HF.DiplomacyUI.open(g, P);
+      if (HF.DiplomacyUI) {
+        HF.DiplomacyUI.open(g, P);
+        if (HF.banter) HF.banter.noteDiscovery(g, 'diplomacyOpened');
+      }
     });
     q('#menu').onclick = () => HF.modal(`<h3>${HF.t('GAME_MENU')}</h3><div class="dim small">🎯 ${goalText(g)}</div><br>
       <div class="grid3" style="grid-template-columns:1fr"><button id="r" class="pri">${HF.t('GAME_CONTINUE')}</button><button id="c">${HF.t('GAME_CENTER')}</button><button id="w">${HF.t('GAME_CODEX')}</button><button id="sm">🔗 Enlace del mapa</button><button id="rp">🎬 Compartir partida</button><button id="s">${HF.t('GAME_SAVE_EXIT')}</button><button id="a">${HF.t('GAME_ABANDON')}</button></div>`, m => {
@@ -1081,12 +1327,21 @@
       m.querySelector('#a').onclick = () => { if (confirm(HF.lang() === 'en' ? 'Surrender the game? Progress will be lost.' : '¿Abandonar la partida? Se perderá el progreso.')) { HF.store.del('savegame_active'); HF.go('hub'); } };
     });
 
-    function showEnd() {
-      HF.store.del('savegame_active');
-      HF.store.del('session_in_game');
-      if (HF.replays) HF.replays.finish(g);
+    function showEnd(onlineResult) {
+      const original = cur.g;
+      const g = onlineResult ? Object.assign({}, original, {
+        over: Object.assign({}, original.over || {}, onlineResult, {
+          elapsedMs: original.over && original.over.elapsedMs != null
+            ? original.over.elapsedMs : Math.max(0, Date.now() - original.startedAt)
+        })
+      }) : original;
+      if (!g.online) {
+        HF.store.del('savegame_active');
+        HF.store.del('session_in_game');
+        if (HF.replays) HF.replays.finish(g);
+      }
       if (HF.bgm) HF.bgm.stop();
-      const res = HF.recordResult(g) || {};
+      const res = g.online ? {} : (HF.recordResult(g) || {});
       const won = g.over.won;
       HF.sfx(won ? 'win' : 'lose');
       const s = g.stat, m = g.meta || {};
@@ -1096,7 +1351,7 @@
       const mapKey = HF.cloud && HF.cloud.getMapKey ? HF.cloud.getMapKey(g) : 'local';
       // Envío en segundo plano: el jugador ve el resultado sin esperar a la red.
       let mapScoreSent = null;
-      if (HF.cloud && HF.cloud.submitMapScore && !g._mapScoreSent) {
+      if (!g.online && HF.cloud && HF.cloud.submitMapScore && !g._mapScoreSent) {
         g._mapScoreSent = true;
         const scorePayload = {
           map_key: mapKey,
@@ -1153,7 +1408,11 @@
       }
       if (g.mode === 'daily') extra = `<div style="text-align:center;font-size:20px">${res.official ? (won ? 'Resultado oficial ' + HF.medal(g.turn) : 'Intento oficial fallido') : 'Práctica (no cuenta)'}</div>`;
       const kd = s.lost ? (s.kills / s.lost).toFixed(2) : (s.kills ? '∞' : '0.00');
-      HF.modal(`<h2 style="text-align:center">${won ? '🏆 ¡Victoria!' : '💀 Derrota'}</h2><div style="text-align:center" class="dim">${HF.esc(g.over.reason)} · Turno ${g.turn}</div>${extra}
+      const elapsed = g.over.elapsedMs != null ? g.over.elapsedMs : Math.max(0, (g.endedAt || Date.now()) - g.startedAt);
+      const duration = HF.formatGameDuration(elapsed);
+      HF.modal(`<h2 style="text-align:center">${won ? '🏆 ¡Victoria!' : '💀 Derrota'}</h2><div style="text-align:center" class="dim">${HF.esc(g.over.reason)} · Turno ${g.turn} · Duración total: <b>${duration}</b> ${g.over.cause ? `<span class="dim small">Causa: ${HF.esc(g.over.cause)}</span>` : ''}</div>${extra}
+        ${g.online ? '<p class="dim small">Las estadísticas militares del resumen son compartidas por la partida y no se registran como puntuación individual.</p>' : ''}
+        ${g.online && !original.over && g.online.host ? '<p>La partida continúa. Si sales, otro jugador deberá asumir la dirección de la sala.</p>' : ''}
         <div class="kpis">
           <div class="kpi"><span>⚔️</span><b>${kd}</b><small>Eficiencia militar</small><em>${s.kills} bajas / ${s.lost} pérdidas</em></div>
           <div class="kpi"><span>🔗</span><b>${s.cuts}</b><small>Asfixia logística</small><em>hexágonos aislados</em></div>
@@ -1162,7 +1421,7 @@
         <canvas class="chart" id="ch"></canvas>
         <div class="chart-legend">${g.f.map(f => `<span><i style="background:${f.color}"></i>${HF.esc(f.name)}</span>`).join('')}</div>
         <div class="card" style="margin-top:8px">
-          <div class="row"><b>🏆 Récords del Mapa</b><span class="dim small">Tu puntuación: <b style="color:var(--acc)">${score.toLocaleString()} pts</b><span id="myRank"></span></span></div>
+          <div class="row"><b>🏆 Récords del Mapa</b>${g.online ? '' : `<span class="dim small">Tu puntuación: <b style="color:var(--acc)">${score.toLocaleString()} pts</b><span id="myRank"></span></span>`}</div>
           <div id="mapLB" class="dim small" style="margin-top:6px">Cargando clasificación mundial…</div>
         </div>
         <div class="dim small" style="text-align:center">Conquistadas ${s.captured} · Edificios ${s.built} · Deserciones ${s.deserts}</div><br>
@@ -1170,7 +1429,7 @@
         <button id="btnShareReplay" style="width:100%;margin-bottom:6px">🎬 Compartir Repetición</button>
         <div class="dim small" style="text-align:center;margin:2px 0 6px">${HF.t('FB_PROMPT')}</div>
         <button id="btnFeedback" style="width:100%;margin-bottom:6px">💬 ${HF.t('FB_CTA')}</button>
-        <div class="row"><button id="menu2" class="grow">Menú</button>${g.mode === 'campaign' && won && m.idx < 29 ? '<button id="nx" class="pri grow">Siguiente ▶</button>' : '<button id="again" class="pri grow">Repetir</button>'}</div>`, mm => {
+        <div class="row"><button id="menu2" class="grow">Menú</button>${g.online ? '' : g.mode === 'campaign' && won && m.idx < 29 ? '<button id="nx" class="pri grow">Siguiente ▶</button>' : '<button id="again" class="pri grow">Repetir</button>'}</div>`, mm => {
         chart(mm.querySelector('#ch'));
         // Top del mapa: se carga después del envío para que incluya la marca
         // recién registrada; el modal ya es usable mientras tanto.
@@ -1209,7 +1468,7 @@
         };
         const afterSend = () => {
           // Puesto del jugador (también se guarda en el historial local).
-          if (HF.cloud && HF.cloud.getMapRank) {
+          if (!g.online && HF.cloud && HF.cloud.getMapRank) {
             HF.cloud.getMapRank(mapKey, HF.cloud.playerId()).then(rank => {
               if (!rank) return;
               const rk = mm.querySelector('#myRank');
@@ -1370,7 +1629,7 @@
     };
 
     HF.modal(`<h3>🔗 Enlace del mapa</h3>
-      <div class="dim small">9 caracteres. Quien lo abra jugará exactamente esta escaramuza.</div>
+      <div class="dim small">9 caracteres. Quien lo abra jugará exactamente esta escaramucha.</div>
       <textarea readonly id="mapUrl" style="min-height:52px;margin-top:8px">${HF.esc(short)}</textarea>
       <div class="dim small" style="margin-top:4px">Semilla ${HF.esc(String(g.seed))} · ${HF.SIZES[HF.links.fromGame(g).size].name} · ${HF.BIOMES[g.biome].name}</div>
       <div class="row" style="margin-top:8px"><button id="cpMap" class="pri grow">Copiar enlace</button><button id="xMap">Cerrar</button></div>`, m => {
@@ -1378,5 +1637,13 @@
       if (cp) cp.onclick = () => copy(short);
       m.querySelector('#xMap').onclick = HF.closeModal;
     });
+  };
+
+  // Guarda el nombre personal de un veterano (u.name). Vacío -> null.
+  HF.setVeteranName = function (g, cellId, nuevoNombre) {
+    const u = g.cells[cellId] && g.cells[cellId].u;
+    if (!u) return;
+    const txt = String(nuevoNombre || '').trim();
+    u.name = (txt === '') ? null : txt.slice(0, 24);
   };
 })(window);

@@ -460,9 +460,10 @@
     if (!u) return 0;
     const D = HF.UNITS[u.type];
     if (!D) return 0;
-    const atk = (u.type === 'INF' || u.type === 'ENG')
-      ? (u.tier >= HF.CFG.doctrine.pretorianTier ? HF.CFG.doctrine.pretorianAtk : u.tier)
-      : (D.atk || 0) + u.tier - 1;
+    const atk = u.type === 'ENG' ? ((HF.CFG.engineer && HF.CFG.engineer.attack) || 0)
+      : (u.type === 'INF'
+        ? (u.tier >= HF.CFG.doctrine.pretorianTier ? HF.CFG.doctrine.pretorianAtk : u.tier)
+        : (D.atk || 0) + u.tier - 1);
     return atk + unitBaseDef(g, u, c);
   }
 
@@ -1609,6 +1610,21 @@
     return true;
   }
 
+  // Los ingenieros de la IA tienden puentes en pasos estratégicos (vados y
+  // collados) cuando ya están plantados en el río o la montaña. Es una acción
+  // de casilla propia: no mueve la unidad y consume su acción.
+  function engineerBridges(g, me, ctx) {
+    eachCell(g, (c, i) => {
+      if (!c.u || c.u.owner !== me || c.u.type !== 'ENG' || c.u.at <= 0) return;
+      if (c.br || c.b || (c.t !== 2 && c.t !== 3)) return;
+      if (!(ctx && (ctx.frontier[i] || (ctx.choke && ctx.choke[i])))) return;
+      const opt = HF.options(g, i).get(i);
+      const has = opt && (opt.k === 'bridge' || (opt.alt && opt.alt.some(a => a.k === 'bridge')));
+      if (!has) return;
+      try { HF.act(g, i, i, 'bridge'); } catch (e) { fail('puente', e); }
+    });
+  }
+
   function playUnits(g, me, ctx) {
     const order = { SIE: 0, ARC: 1, CAB: 2, INF: 3, ENG: 4 };
     for (let pass = 0; pass < MAX_ROUNDS; pass++) {
@@ -2362,6 +2378,7 @@
     try { ctx.guard = buildGuardMap(g, me, ctx); } catch (e) { fail('guard2', e); }
     try { recruit(g, me, ctx); } catch (e) { fail('reclutamiento', e); }
     try { playUnits(g, me, ctx); } catch (e) { fail('unidades2', e); }
+    try { engineerBridges(g, me, ctx); } catch (e) { fail('puentes', e); }
     try { playShips(g, me, ctx); } catch (e) { fail('naval', e); }
 
     // Microtáctica diplomática pre-expiración de PNA.

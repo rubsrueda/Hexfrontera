@@ -581,9 +581,32 @@
   // resto del tablero.
   P.drawUnitLevel = function (ctx, u, x, y, fs) {
     if (!u || !(u.tier > 1)) return null;
+    const g = this.game;
+    const D = HF.UNITS[u.type] || {};
+    const t = Math.max(1, Math.min(4, u.tier | 0));
+    // Stats base según tipo y tier
+    let baseAtk, baseDef, baseMv;
+    if (u.type === 'ENG') {
+      baseAtk = HF.CFG.engineer ? HF.CFG.engineer.attack : 0;
+      baseDef = HF.CFG.engineer ? HF.CFG.engineer.defense : 1;
+      baseMv  = HF.CFG.engineer ? HF.CFG.engineer.move : 1;
+    } else if (u.type === 'INF') {
+      const elite = t >= HF.CFG.doctrine.pretorianTier;
+      baseAtk = elite ? HF.CFG.doctrine.pretorianAtk : t;
+      baseDef = elite ? HF.CFG.doctrine.pretorianDef : t;
+      baseMv  = D.move;
+    } else {
+      baseAtk = (D.atk || 0) + t - 1;
+      baseDef = (D.def || 0) + t - 1;
+      baseMv  = D.move;
+    }
+    // Stats efectivos con bonificaciones de veterano
+    const vet = u.vet || { atk: 0, def: 0, mv: 0 };
+    const effAtk = baseAtk + (vet.atk || 0);
+    const effDef = baseDef + (vet.def || 0);
+    const effMv  = baseMv  + (vet.mv || 0);
+
     const lab = String(u.tier);
-    // Sin mínimo absoluto grande: a zoom lejano la cifra se oculta en vez de
-    // desbordar una casilla que ya es más pequeña que el propio glifo.
     const font = Math.min(fs * .32, 11);
     if (font < 7) return null;
     ctx.save();
@@ -593,11 +616,8 @@
     const margin = Math.max(1.5, fs * .05);
     const dy = fs * .28;
     const ty = y + dy;
-    // El glifo es más estrecho en su base: ahí se calcula el límite derecho.
     const edge = hexHalfWidthAt(dy + hh, fs);
     const tx = Math.min(x + fs * .44, x + edge - margin - hw);
-    // Halo oscuro: la cifra se lee tanto sobre el arte de la unidad como sobre
-    // el suelo, sin una placa que tape el diorama.
     ctx.lineJoin = 'round';
     ctx.lineWidth = Math.max(2, font * .55);
     ctx.strokeStyle = 'rgba(8,14,28,.92)';
@@ -605,7 +625,71 @@
     ctx.fillStyle = '#ffd34d';
     ctx.fillText(lab, tx, ty);
     ctx.restore();
+
+    // Segunda línea: nombre (u.name si existe, sino tipo) + stats efectivos compactos
+    const unitName = u.name || D.name || u.type;
+    const statsTxt = `⚔️${effAtk} 🛡️${effDef} 🥾${effMv}`;
+    const nameFont = Math.max(7, Math.min(fs * .24, 9));
+    const statsFont = Math.max(6, Math.min(fs * .20, 8));
+    const ny = ty + font * .62;
+    const sy = ny + nameFont * .62;
+
+    ctx.save();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    // Nombre: blanco con halo
+    ctx.font = '700 ' + nameFont + 'px "Plus Jakarta Sans", sans-serif';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(1.5, nameFont * .45);
+    ctx.strokeStyle = 'rgba(8,14,28,.85)';
+    ctx.strokeText(unitName, x, ny);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(unitName, x, ny);
+    // Stats: gris claro con halo
+    ctx.font = '700 ' + statsFont + 'px "Plus Jakarta Sans", sans-serif';
+    ctx.lineWidth = Math.max(1.5, statsFont * .45);
+    ctx.strokeText(statsTxt, x, sy);
+    ctx.fillStyle = '#d8d8d8';
+    ctx.fillText(statsTxt, x, sy);
+    ctx.restore();
+
     return { x: tx, y: ty, font, w: hw * 2, h: font, margin };
+  };
+  // Barra delgada de XP bajo la unidad: xp/100 con color por umbral.
+  P.drawVeteranBar = function (ctx, u, x, y, fs) {
+    if (!u || u.xp == null) return null;
+    const xp = Math.max(0, Math.min(100, u.xp | 0));
+    const barW = fs * 1.0;
+    const barH = Math.max(2, fs * .06);
+    const bx = x - barW / 2;
+    const by = y + fs * .5;
+    let color = '#6b7280';                       // gris < 25
+    if (xp >= 75) color = '#fbbf24';             // dorado 75+
+    else if (xp >= 50) color = '#a855f7';        // morado 50-74
+    else if (xp >= 25) color = '#3b82f6';        // azul 25-49
+    ctx.save();
+    ctx.fillStyle = 'rgba(8,14,28,.6)';
+    ctx.fillRect(bx, by, barW, barH);
+    ctx.fillStyle = color;
+    ctx.fillRect(bx, by, barW * (xp / 100), barH);
+    ctx.restore();
+    return { x: bx, y: by, w: barW, h: barH, color, xp };
+  };
+  // Estrella ★ sobre la unidad cuando xp >= 75 (unidad veterana).
+  P.drawChevron = function (ctx, u, x, y, fs) {
+    if (!u || u.xp == null || u.xp < 75) return null;
+    const size = Math.max(7, fs * .3);
+    const cx = x, cy = y - fs * .62;
+    ctx.save();
+    ctx.font = '700 ' + size + 'px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(2, size * .45);
+    ctx.strokeStyle = 'rgba(8,14,28,.9)';
+    ctx.strokeText('★', cx, cy);
+    ctx.fillStyle = '#fde047';
+    ctx.fillText('★', cx, cy);
+    ctx.restore();
+    return { x: cx, y: cy, size };
   };
   P._drawHop = function (ctx, now, fs) {
     const h = this.hop; if (!h) return;
@@ -1376,9 +1460,9 @@
           if (u.owner === me) unitStatus.push({ u, x, y });
         }
       }
-      // Vista OTAN: en las casillas libres se ve el valor de defensa de la
-      // posición (edificio/aura/zona de control) y el bonus de terreno.
-      if (nato && !c.u && f === 2) this.drawNatoTileDefense(ctx, c, x, y, fs);
+      // Vista OTAN y Combate: en las casillas libres se ve el valor de defensa
+      // de la posición (edificio/aura/zona de control) y el bonus de terreno.
+      if (!c.u && f === 2 && (nato || combat)) this.drawNatoTileDefense(ctx, c, x, y, fs);
       if (c.deg && !nato) { ctx.font = fs * .5 + 'px sans-serif'; ctx.fillText('💔', x - fs * .5, y - fs * .5); }
       // estados de doctrina visibles en el tablero
       ctx.fillStyle = INK; ctx.font = fs * .45 + 'px sans-serif';
@@ -1443,7 +1527,11 @@
     // Nivel de las unidades (vista normal): pasada final, dentro de su propia
     // casilla. Al pintarse después de todas las casillas, ni el edificio ni la
     // unidad del hexágono contiguo pueden taparlo.
-    for (const L of unitLevels) this.drawUnitLevel(ctx, L.u, L.x, L.y, fs);
+    for (const L of unitLevels) {
+      this.drawUnitLevel(ctx, L.u, L.x, L.y, fs);
+      this.drawVeteranBar(ctx, L.u, L.x, L.y, fs);
+      this.drawChevron(ctx, L.u, L.x, L.y, fs);
+    }
     // Semáforo de acciones de las unidades propias: pasada final, encima de
     // todas las unidades, y dentro de su propia casilla.
     for (const S of unitStatus) this.drawUnitStatus(ctx, S.u, S.x, S.y, fs);

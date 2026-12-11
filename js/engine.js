@@ -125,7 +125,7 @@
       caps.forEach((ci, k) => {
         if (ci == null) return;
         const n = HF.nbs(g, ci).map(j => g.cells[j]).find(c => passableT(c) && !c.u && c.o === k);
-        if (n) n.u = { type: 'INF', tier: 1, owner: k, mv: 1, at: 1 };
+        if (n) n.u = { type: 'INF', tier: 1, owner: k, mv: 1, at: 1, xp: 0, vet: { atk: 0, def: 0, mv: 0 } };
       });
     }
     if (o.setup) o.setup(g);
@@ -469,7 +469,12 @@
   function caravanBlocked(g, cellId, except) {
     const c = g.cells[cellId];
     if (!c) return true;
-    if (c.u) return true;
+    if (c.u) {
+      // Una unidad amiga (mismo dueño que la caravana) no bloquea el paso.
+      const owner = except && except.owner != null ? except.owner : null;
+      if (c.u.owner === owner) return false;
+      return true; // enemiga o neutral: bloquea
+    }
     if (c.fire > 0 || c.burn > 0) return true;
     return (g.caravans || []).some(k => k !== except && !k.dead && k.path[k.pos] === cellId);
   }
@@ -1308,6 +1313,33 @@
       c.u.mv = 1; c.u.at = 1; c.u.retreat = 0;
       if (c.u.cargo) { c.u.cargo.mv = 1; c.u.cargo.at = 1; c.u.cargo.retreat = 0; }
     }
+    // +5 XP al inicio de turno para cada unidad propia con acciones disponibles (usa config)
+    const xpGain = HF.CFG.veterancy?.turnStart ?? 5;
+    for (const c of g.cells) {
+      if (c && c.u && c.u.owner === f.id) {
+        c.u.xp = Math.min(100, (c.u.xp || 0) + xpGain);
+      }
+    }
+    // ── Comprobar veteranos al inicio de turno del jugador humano local ──
+    if (f.human && f.id === (g.mySeat || 0)) {
+
+      // Elegibilidad de veteranos: XP >= 75.
+      // Con XP en [75, 100) solo "sale" si el dado de 3 caras da 3;
+      // con XP >= 100 siempre sale.
+      const Vcfg = HF.CFG.veterancy || {};
+      const threshold = Vcfg.veteranThreshold != null ? Vcfg.veteranThreshold : 75;
+      const eligible = [];
+      for (const c of g.cells) {
+        if (!c || !c.u || c.u.owner !== f.id) continue;
+        const xp = c.u.xp || 0;
+        if (xp < threshold) continue;
+        if (xp >= 100 || Math.floor(Math.random() * 3) + 1 === 3) eligible.push(c.i);
+      }
+      if (eligible.length > 0 && !g.over && HF.veteranModal) {
+
+        HF.veteranModal(g, f.id, eligible);
+      }
+    }
     // Carga del ingeniero: se captura el estado de incomunicación ANTES de
     // settle(), porque el colapso de una provincia aislada borra c.iso.
     const isoEng = [];
@@ -1353,6 +1385,7 @@
       // Un puente desmantela la ventaja del terreno: se combate como llano.
       const ter = c.br ? 0 : 1;
       let d = base + (c.t === T.COLINA ? K.hillDef * ter : 0) + (c.t === T.MONTANA ? K.mountainDef * ter : 0);
+      d += (u.vet?.def || 0);
       if (has(f, 'TESTUDO_SHIELD')) {
         let n = 0; for (const j of HF.nbs(g, c.i)) { const x = g.cells[j]; if (x.u && x.u.owner === u.owner && (x.u.type === 'INF' || x.u.type === 'ENG')) n++; }
         d += Math.min(K.testudoMax, n);
@@ -1423,6 +1456,7 @@
         const n = D.def + u.tier - 1;
         parts.push({ label: D.name + ' N' + u.tier, value: n }); base = n;
       }
+      if (u.vet) base += (u.vet.def || 0);
       if (bd > 0) { parts.push({ label: HF.BNAME[c.b] || 'edificio', value: bd }); base += bd; }
     } else if (bd > 0) {
       parts.push({ label: HF.BNAME[c.b] || 'edificio', value: bd }); base = bd;
@@ -1468,6 +1502,8 @@
     if (fc && fc.b === B.ARBOL && has(f, 'AMBUSH_CAMOUFLAGE')) a += HF.CFG.doctrine.ambushBonus;
     // B1.2.2 · VANGUARD_SACRIFICE: desgaste temporal del agresor
     if (u.debuff && u.debuffTurn === g.turn) a -= u.debuff;
+    // Bono veterano determinista.
+    a += (u.vet?.atk || 0);
     return Math.max(0, a);
   }
   HF.attackOf = attackOf;
@@ -1495,6 +1531,23 @@
     if (u.type === 'CAB' && has(f, 'TACTIC_MOBILE_WAR')) return D.atkRangeMobile;
     return D.atkRange;
   }
+  // Añade experiencia a una unidad en una casilla dada (máx 100).
+  HF.gainXP = function (g, cellId, amount) {
+    const u = g.cells[cellId] && g.cells[cellId].u;
+    if (u != null) {
+      u.xp = Math.min(100, (u.xp || 0) + amount);
+    }
+  };
+  // Devuelve array de cellId con xp >= threshold (75 por defecto).
+  HF.checkVeterans = function (g, playerId) {
+    const result = [];
+    for (const [ci, c] of Object.entries(g.cells)) {
+      if (c && c.u && c.u.owner === playerId && c.u.xp >= HF.CFG.veterancy.veteranThreshold) {
+        result.push(ci);
+      }
+    }
+    return result;
+  };;
   // Ficha resumida para la UI (tooltips de reclutamiento). Usa las mismas
   // fórmulas que unitDef/attackOf, sin bonos de terreno ni de casilla.
   HF.unitStats = function (g, type, tier, owner) {
@@ -1907,6 +1960,7 @@
     }));
     if (g.undo.length > 30) g.undo.shift();
   }
+  HF.snap = snap;
   function stripCell(c) { const o = Object.assign({}, c); return o; }
   HF.canUndo = g => g.undo.length > 0 && !g.over;
   HF.undo = g => {
@@ -2296,6 +2350,10 @@
     const f = g.f[g.cur], out = new Map(), def = HF.UNITS[type];
     if (!def) return out;
     const t = unitTier(type, tier);
+    if (type === 'ENG' && HF.CFG.engineer && HF.CFG.engineer.singleTier) {
+      const existingEng = g.cells.some(c => c && c.u && c.u.type === 'ENG' && c.u.owner === f.id);
+      if (existingEng) return out;
+    }
     if (t > 2 && has(f, 'ASCETIC_COMMUNE')) return out;
     const gr = grid(g), srcs = g.cells.filter(c => c && c.o === f.id && c.sup && def.from.indexOf(c.b) >= 0);
     if (!srcs.length) return out;
@@ -2326,6 +2384,11 @@
   function recruitRaw(g, type, ci, comp, tier) {
     const f = g.f[g.cur], t = unitTier(type, tier);
     if (g.over) return { ok: false, msg: 'Partida terminada' };
+    // Sólo puede haber un Ingeniero simultáneo por facción
+    if (type === 'ENG' && HF.CFG.engineer && HF.CFG.engineer.singleTier) {
+      const existingEng = g.cells.some(c => c && c.u && c.u.type === 'ENG' && c.u.owner === f.id);
+      if (existingEng) return { ok: false, msg: 'Ya tienes un Ingeniero en activo' };
+    }
     if (t > 2 && has(f, 'ASCETIC_COMMUNE')) return { ok: false, msg: 'El dogma ascético prohíbe el Tier 3' };
     const comps = recruitScan(g, type, t).get(ci);
     if (!comps || (comp != null && comps.indexOf(comp) < 0)) return { ok: false, msg: 'Casilla no válida o provincia sin recursos' };
@@ -2535,15 +2598,31 @@
     if (has(f, 'GOLDEN_ERA_STREAK') && f.goodStreak >= HF.CFG.win.goldenEra) return 'Edad Dorada';
     return null;
   };
-  function finish(g, winner, reason) {
+  function finish(g, winner, reason, cause) {
     const endedAt = Date.now();
     if (!(g.startedAt > 0)) g.startedAt = endedAt;
     g.over = {
       winner, reason, turn: g.turn, won: winner === 0,
-      elapsedMs: Math.max(0, endedAt - g.startedAt)
+      elapsedMs: Math.max(0, endedAt - g.startedAt),
+      cause: cause || deriveCause(reason)
     };
     g.endedAt = endedAt;
     HF.recordTimeline(g);
+  }
+  // Palabra corta por la que terminó la partida (usada en el resumen final).
+  function deriveCause(reason) {
+    if (!reason) return 'Derrota';
+    if (reason.toLowerCase().includes('caido')) return 'Caída';
+    if (reason.toLowerCase().includes('tiempo')) return 'Tiempo';
+    if (reason.toLowerCase().includes('blitz')) return 'Blitz';
+    if (reason.toLowerCase().includes('dominacion')) return 'Dominación';
+    if (reason.toLowerCase().includes('piramide')) return 'Pirámide';
+    if (reason.toLowerCase().includes('bancarrota')) return 'Bancarrota';
+    if (reason.toLowerCase().includes('oro')) return 'Oro';
+    if (reason.toLowerCase().includes('ciudad')) return 'Ciudades';
+    if (reason.toLowerCase().includes('sobrevivir')) return 'Sobrevive';
+    if (reason.toLowerCase().includes('territorio')) return 'Territorio';
+    return 'Derrota';
   }
   HF.formatGameDuration = function (ms) {
     const totalSeconds = Math.max(0, Math.floor((+ms || 0) / 1000));

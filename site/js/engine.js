@@ -11,13 +11,16 @@
     // CIV_TYPE_THALASSOCRACY: las tropas de tierra se hacen a la mar sin puerto (los ríos ya eran transitables)
     if (c.t === T.MAR) return !!(f && has(f, 'CIV_TYPE_THALASSOCRACY'));
     if (!passableT(c)) return false;
-    // Solo el Ingeniero cruza ríos y montañas sin camino/puente.
-    if (c.t === T.MONTANA) return isRoad(c) || (HF.CFG.mountainUnits || ['ENG']).indexOf(u.type) >= 0;
-    if (c.t === T.RIO) return isRoad(c) || u.type === 'ENG';
     // DIPLOMACIA: Fronteras selladas por PNA (Pacto Sagrado) son intransitables para enemigos
     if (c.borderControl && c.borderControl.napLocked && f && c.o !== f.id && c.o >= 0) {
       return false;
     }
+    // El puente es una mutación permanente del terreno: cualquier unidad de
+    // tierra lo cruza como llano, aunque debajo haya río o montaña.
+    if (c.br) return true;
+    // Solo el Ingeniero cruza ríos y montañas sin camino/puente.
+    if (c.t === T.MONTANA) return isRoad(c) || (HF.CFG.mountainUnits || ['ENG']).indexOf(u.type) >= 0;
+    if (c.t === T.RIO) return isRoad(c) || u.type === 'ENG';
     return true;
   };
   // camino y todo edificio superior: sin penalización de terreno y transitable por cualquier unidad de tierra
@@ -76,6 +79,7 @@
       v: 1, mode: o.mode || 'skirmish', seed: o.seed >>> 0, R: o.R, biome: o.biome, fog: o.fog || 'FULL', difficulty: o.difficulty || 'normal',
       aiNoFog: (o.difficulty === 'hard' || o.difficulty === 'brutal'),
       turn: 1, cur: 0, over: null, goal: o.goal || { type: 'conquer' }, meta: o.meta || {}, rs: (o.seed * 7 + 13) >>> 0,
+      startedAt: Date.now(),
       f: [], cells: null, fogMap: null, timeline: [], events: [], undo: [],
       caravans: [], tradeBlocked: {}, storms: [],
       replayLog: o.isReplay ? null : [], isReplay: !!o.isReplay, noReplay: !!o.isReplay,
@@ -121,7 +125,7 @@
       caps.forEach((ci, k) => {
         if (ci == null) return;
         const n = HF.nbs(g, ci).map(j => g.cells[j]).find(c => passableT(c) && !c.u && c.o === k);
-        if (n) n.u = { type: 'INF', tier: 1, owner: k, mv: 1, at: 1 };
+        if (n) n.u = { type: 'INF', tier: 1, owner: k, mv: 1, at: 1, xp: 0, vet: { atk: 0, def: 0, mv: 0 } };
       });
     }
     if (o.setup) o.setup(g);
@@ -247,6 +251,22 @@
     for (const c of g.cells) if (c && c.o === f.id && c.sup && c.cap && (!best || HF.RANK[c.b] > HF.RANK[best.b])) best = c;
     return best ? best.comp : -1;
   }
+  function mostProductiveComp(g, f) {
+    const main = mainComp(g, f);
+    let best = main, score = -Infinity;
+    const seen = new Set();
+    for (const c of g.cells) {
+      if (!c || c.o !== f.id || !c.sup || !c.cap || c.comp == null || seen.has(c.comp)) continue;
+      seen.add(c.comp);
+      const inc = HF.income(g, f, c.comp);
+      const total = (inc.gold || 0) + (inc.food || 0) + (inc.wood || 0);
+      if (total > score || (total === score && c.comp === main)) {
+        best = c.comp;
+        score = total;
+      }
+    }
+    return best;
+  }
   HF.initStock = g => {
     for (const f of g.f) {
       if (f.stock) continue;
@@ -283,6 +303,10 @@
         }
         m[c.i] = best;
       }
+    }
+    const shipPayer = mostProductiveComp(g, f);
+    if (shipPayer >= 0) {
+      for (const c of g.cells) if (c && c.u && c.u.owner === f.id && c.u.type === 'BAR') m[c.i] = shipPayer;
     }
     return m;
   }
@@ -341,7 +365,9 @@
     }
     if (n.fire > 0 || n.burn > 0) return false;
     if (owner == null) return n.t !== T.MAR;
-    return isRoad(n) && (n.o === owner || n.o === NEUTRAL);
+    // Un puente es paso franco para las caravanas: abre la ruta cortada por
+    // un río o una cadena montañosa, igual que una calzada.
+    return (isRoad(n) || n.br) && (n.o === owner || n.o === NEUTRAL);
   }
   function tradePath(g, s, t, prev, kind) {
     if (kind === 'sea') {
@@ -931,8 +957,10 @@
     if (roll < rRec) {
       const spot = tombSpot(g, f, t, info.type === 'BAR');
       if (spot) {
-        spot.u = { type: info.type, tier: info.tier, owner: u.owner, mv: 0, at: 0 };
-        ev(g, spot.i, 'Reliquia: recuperas ' + HF.UNITS[info.type].name + ' N' + info.tier, 'good');
+        const tier = info.type === 'ENG' && HF.CFG.engineer && HF.CFG.engineer.singleTier ? 1 : info.tier;
+        spot.u = { type: info.type, tier, owner: u.owner, mv: 0, at: 0 };
+        if (info.type === 'ENG' && HF.CFG.engineer) spot.u.supply = HF.CFG.engineer.supplyTurns;
+        ev(g, spot.i, 'Reliquia: recuperas ' + HF.UNITS[info.type].name + ' N' + tier, 'good');
         return 'recover';
       }
     }
@@ -972,6 +1000,9 @@
   function massDegrade(g, f, comp, label) {
     let any = false;
     for (const c of g.cells) if (c && c.u && c.u.owner === f.id && c.comp === comp) {
+      // La carga de suministros del ingeniero lo mantiene operativo durante
+      // sus turnos de misión, aunque la provincia esté incomunicada.
+      if (c.u.type === 'ENG' && (c.u.supply | 0) > 0) continue;
       const nm = HF.UNITS[c.u.type].name, r = degradeUnit(g, c, f);
       if (r === 'deserta') creditStarvation(g, f.id, c);
       if (f.human) ev(g, c.i, label + ': ' + nm + ' ' + r, 'bad');
@@ -1205,7 +1236,11 @@
           f.economy.expenses.gold += cellUp(f, c, 'upGold');
           f.economy.expenses.food += cellUp(f, c, 'up');
         }
+    // unidades: coste, mantenimiento por turno según nivel...
+    // Nota: el ingeniero con suministro propio (supply > 0) no deserta aunque su
+    // provincia haya desaparecido o esté incomunicada.
         while (c.u && guard-- > 0) {
+          if (c.u.type === 'ENG' && (c.u.supply | 0) > 0) break;
           const ug = cellUp(f, c, 'upGold'), uf = cellUp(f, c, 'up');
           if (pay(ug, uf)) break;
           anyDef = true;
@@ -1273,7 +1308,56 @@
       c.u.mv = 1; c.u.at = 1; c.u.retreat = 0;
       if (c.u.cargo) { c.u.cargo.mv = 1; c.u.cargo.at = 1; c.u.cargo.retreat = 0; }
     }
+    // +5 XP al inicio de turno para cada unidad propia con acciones disponibles (usa config)
+    const xpGain = HF.CFG.veterancy?.turnStart ?? 5;
+    for (const c of g.cells) {
+      if (c && c.u && c.u.owner === f.id) {
+        c.u.xp = Math.min(100, (c.u.xp || 0) + xpGain);
+      }
+    }
+    // ── Comprobar veteranos al inicio de turno del jugador humano local ──
+    if (f.human && f.id === (g.mySeat || 0)) {
+
+      // Elegibilidad de veteranos: XP >= 75.
+      // Con XP en [75, 100) solo "sale" si el dado de 3 caras da 3;
+      // con XP >= 100 siempre sale.
+      const Vcfg = HF.CFG.veterancy || {};
+      const threshold = Vcfg.veteranThreshold != null ? Vcfg.veteranThreshold : 75;
+      const eligible = [];
+      for (const c of g.cells) {
+        if (!c || !c.u || c.u.owner !== f.id) continue;
+        const xp = c.u.xp || 0;
+        if (xp < threshold) continue;
+        if (xp >= 100 || Math.floor(Math.random() * 3) + 1 === 3) eligible.push(c.i);
+      }
+      if (eligible.length > 0 && !g.over && HF.veteranModal) {
+
+        HF.veteranModal(g, f.id, eligible);
+      }
+    }
+    // Carga del ingeniero: se captura el estado de incomunicación ANTES de
+    // settle(), porque el colapso de una provincia aislada borra c.iso.
+    const isoEng = [];
+    for (const c of g.cells) if (c && c.u && c.u.owner === f.id && c.u.type === 'ENG' && (c.u.supply | 0) > 0 &&
+      (!c.sup || c.iso === g.turn)) isoEng.push(c);
+    // Fuera del territorio no hay colapso de provincia: un ingeniero que YA
+    // empieza el turno sin carga ni suministro se degrada. Los que agotan la
+    // carga en este mismo turno conservan su última jornada de misión.
+    const expiredEng = [];
+    for (const c of g.cells) if (c && c.u && c.u.owner === f.id && c.u.type === 'ENG' &&
+      (c.u.supply | 0) <= 0 && c.o === -1 && !c.sup) expiredEng.push(c);
     settle(g, f);
+    // La carga dura exactamente N turnos incomunicados (config.engineer).
+    for (const c of isoEng) {
+      if (!c.u || c.u.type !== 'ENG') continue;
+      c.u.supply = Math.max(0, (c.u.supply | 0) - 1);
+      if (c.u.supply === 0 && f.human) ev(g, c.i, 'Ingeniero: carga de suministros agotada', 'bad');
+    }
+    for (const c of expiredEng) {
+      if (!c.u || c.u.type !== 'ENG') continue;
+      const r = degradeUnit(g, c, f);
+      if (f.human) ev(g, c.i, 'Ingeniero sin suministros: ' + r, 'bad');
+    }
     if (f.human && f.deficit) {
       // Diagnóstico visible: el HUD puede estar mostrando solo la provincia
       // seleccionada; aquí va el total inicial real de la facción.
@@ -1287,9 +1371,16 @@
   function unitDef(g, u, c) {
     const f = g.f[u.owner], K = HF.CFG.combat, D = HF.UNITS[u.type];
     if (u.type === 'INF' || u.type === 'ENG') {
+      // El Ingeniero es nivel único: defensa fija de N1, sin evolución.
       // B1.1.2 · PRAETORIAN_GUARD: el Tier 4 usa sus estadísticas de élite
-      const base = u.tier >= HF.CFG.doctrine.pretorianTier ? HF.CFG.doctrine.pretorianDef : u.tier;
-      let d = base + (c.t === T.COLINA ? K.hillDef : 0) + (c.t === T.MONTANA ? K.mountainDef : 0);
+      const elite = u.tier >= HF.CFG.doctrine.pretorianTier;
+      const base = u.type === 'ENG' && HF.CFG.engineer
+        ? HF.CFG.engineer.defense
+        : (elite ? HF.CFG.doctrine.pretorianDef : u.tier);
+      // Un puente desmantela la ventaja del terreno: se combate como llano.
+      const ter = c.br ? 0 : 1;
+      let d = base + (c.t === T.COLINA ? K.hillDef * ter : 0) + (c.t === T.MONTANA ? K.mountainDef * ter : 0);
+      d += (u.vet?.def || 0);
       if (has(f, 'TESTUDO_SHIELD')) {
         let n = 0; for (const j of HF.nbs(g, c.i)) { const x = g.cells[j]; if (x.u && x.u.owner === u.owner && (x.u.type === 'INF' || x.u.type === 'ENG')) n++; }
         d += Math.min(K.testudoMax, n);
@@ -1340,10 +1431,13 @@
       const u = c.u, f = g.f[u.owner], D = HF.UNITS[u.type];
       if (u.type === 'INF' || u.type === 'ENG') {
         const elite = u.tier >= HF.CFG.doctrine.pretorianTier;
-        const n = elite ? HF.CFG.doctrine.pretorianDef : u.tier;
+        const single = u.type === 'ENG' && HF.CFG.engineer;
+        const n = single ? HF.CFG.engineer.defense : (elite ? HF.CFG.doctrine.pretorianDef : u.tier);
         parts.push({ label: (u.type === 'ENG' ? 'Ing' : 'Inf') + ' N' + u.tier + (elite ? ' pretoriana' : ''), value: n }); base = n;
-        if (c.t === T.COLINA) { parts.push({ label: 'colina', value: HF.CFG.combat.hillDef }); base += HF.CFG.combat.hillDef; }
-        if (c.t === T.MONTANA) { parts.push({ label: 'montaña', value: HF.CFG.combat.mountainDef }); base += HF.CFG.combat.mountainDef; }
+        const ter = c.br ? 0 : 1;
+        if (c.t === T.COLINA && ter) { parts.push({ label: 'colina', value: HF.CFG.combat.hillDef }); base += HF.CFG.combat.hillDef; }
+        if (c.t === T.MONTANA && ter) { parts.push({ label: 'montaña', value: HF.CFG.combat.mountainDef }); base += HF.CFG.combat.mountainDef; }
+        if (c.br) parts.push({ label: 'puente', value: 0 });
         if (has(f, 'TESTUDO_SHIELD')) {
           let n2 = 0;
           for (const j of HF.nbs(g, c.i)) { const x = g.cells[j]; if (x.u && x.u.owner === u.owner && (x.u.type === 'INF' || x.u.type === 'ENG')) n2++; }
@@ -1357,6 +1451,7 @@
         const n = D.def + u.tier - 1;
         parts.push({ label: D.name + ' N' + u.tier, value: n }); base = n;
       }
+      if (u.vet) base += (u.vet.def || 0);
       if (bd > 0) { parts.push({ label: HF.BNAME[c.b] || 'edificio', value: bd }); base += bd; }
     } else if (bd > 0) {
       parts.push({ label: HF.BNAME[c.b] || 'edificio', value: bd }); base = bd;
@@ -1388,7 +1483,8 @@
   function attackOf(g, u, charge, target, from) {
     const f = g.f[u.owner];
     let a;
-    if (u.type === 'INF' || u.type === 'ENG') a = u.tier >= HF.CFG.doctrine.pretorianTier ? HF.CFG.doctrine.pretorianAtk : u.tier;
+    if (u.type === 'ENG') a = HF.CFG.engineer ? HF.CFG.engineer.attack : 0;
+    else if (u.type === 'INF') a = u.tier >= HF.CFG.doctrine.pretorianTier ? HF.CFG.doctrine.pretorianAtk : u.tier;
     else {
       a = HF.UNITS[u.type].atk + u.tier - 1;
       if (u.type === 'CAB') {
@@ -1401,6 +1497,8 @@
     if (fc && fc.b === B.ARBOL && has(f, 'AMBUSH_CAMOUFLAGE')) a += HF.CFG.doctrine.ambushBonus;
     // B1.2.2 · VANGUARD_SACRIFICE: desgaste temporal del agresor
     if (u.debuff && u.debuffTurn === g.turn) a -= u.debuff;
+    // Bono veterano determinista.
+    a += (u.vet?.atk || 0);
     return Math.max(0, a);
   }
   HF.attackOf = attackOf;
@@ -1409,9 +1507,14 @@
     if (u.type === 'BAR') return D.move + (seasonOf(g) === 1 ? HF.CFG.seasons.summerShipMove : 0);
     if (u.retreat > 0) return 1;   // B2.1.1 · PARTHIAN_RETREAT: solo un paso de retirada
     // INF, ENG y ARC comparten la movilidad base de su ficha (config.units).
-    // Línea Pesada ya no aplasta la infantería a una sola casilla.
+    // Línea Pesada ya no aplasta a la infantería a una sola casilla.
     let move = D.move;
-    if (u.type === 'ENG' && has(f, 'SCOUT_NETWORK')) move = D.move + 1;
+    if (u.type === 'ENG') {
+      // El Ingeniero avanza 1 casilla SIEMPRE (ni la red vial ni el nudo
+      // logístico del asentamiento lo aceleran): es lento y vulnerable.
+      if (has(f, 'SCOUT_NETWORK')) move = (HF.CFG.engineer || D).move + 1;
+      return move;
+    }
     // Cualquier asentamiento es un nudo logístico: garantiza al menos 3 de
     // alcance al partir de él.
     if (cell && cell.b >= B.CAMPAMENTO) move = Math.max(3, move);
@@ -1423,6 +1526,23 @@
     if (u.type === 'CAB' && has(f, 'TACTIC_MOBILE_WAR')) return D.atkRangeMobile;
     return D.atkRange;
   }
+  // Añade experiencia a una unidad en una casilla dada (máx 100).
+  HF.gainXP = function (g, cellId, amount) {
+    const u = g.cells[cellId] && g.cells[cellId].u;
+    if (u != null) {
+      u.xp = Math.min(100, (u.xp || 0) + amount);
+    }
+  };
+  // Devuelve array de cellId con xp >= threshold (75 por defecto).
+  HF.checkVeterans = function (g, playerId) {
+    const result = [];
+    for (const [ci, c] of Object.entries(g.cells)) {
+      if (c && c.u && c.u.owner === playerId && c.u.xp >= HF.CFG.veterancy.veteranThreshold) {
+        result.push(ci);
+      }
+    }
+    return result;
+  };;
   // Ficha resumida para la UI (tooltips de reclutamiento). Usa las mismas
   // fórmulas que unitDef/attackOf, sin bonos de terreno ni de casilla.
   HF.unitStats = function (g, type, tier, owner) {
@@ -1431,7 +1551,10 @@
     const tag = k => !!(f && has(f, k));
     const elite = t >= HF.CFG.doctrine.pretorianTier;
     let atk, def;
-    if (type === 'INF' || type === 'ENG') {
+    if (type === 'ENG') {
+      atk = HF.CFG.engineer ? HF.CFG.engineer.attack : 0;
+      def = HF.CFG.engineer ? HF.CFG.engineer.defense : 1;
+    } else if (type === 'INF') {
       atk = elite ? HF.CFG.doctrine.pretorianAtk : t;
       def = elite ? HF.CFG.doctrine.pretorianDef : t;
     } else {
@@ -1440,8 +1563,10 @@
       if (type === 'CAB' && tag('KNIGHTLY_ORDER')) def = D.defKnight + t - 1;
     }
     let move = D.move;
+    if (type === 'ENG' && HF.CFG.engineer) move = HF.CFG.engineer.move;
     if (type === 'ENG' && tag('SCOUT_NETWORK')) move += 1;
-    let range = D.atkRange || 1;
+    let range = D.atkRange == null ? 1 : D.atkRange;
+    if (type === 'ENG' && HF.CFG.engineer) range = 0;
     if (type === 'CAB' && tag('TACTIC_MOBILE_WAR')) range = D.atkRangeMobile || range;
     return { atk, def, move, atkRange: range, shoot: D.shoot || 0, shootHill: D.shootHill || 0, elite, naval: !!D.naval };
   };
@@ -1611,7 +1736,11 @@
           if (!canStep(u, n, f)) continue;
           // CIV_TYPE_THALASSOCRACY: también se navega por agua neutral a 1 paso
           const sea = thal && isWater(n) && (n.o === u.owner || n.o === -1);
-          if (u.type === 'SIE' && n.t === T.RIO && !isRoad(n)) continue;
+          if (u.type === 'SIE' && n.t === T.RIO && !isRoad(n) && !n.br) continue;
+          // Misión de ingeniero: puede pisar ríos y montañas NEUTRALES para
+          // tender un puente, sin conquistarlas (el terreno muta, no el dueño).
+          const engMission = u.type === 'ENG' && n.o === -1 && !n.u &&
+            (n.t === T.RIO || n.t === T.MONTANA) && !n.br;
           // La "autopista" solo existe dentro de la red: el paso cuesta 1/4
           // cuando se va de una construcción (camino, campamento, pueblo,
           // bastión o ciudad) a otra. Desde campo abierto se paga un paso
@@ -1622,7 +1751,7 @@
           if (nd > budget) continue;
           // El Ingeniero opera en río y montaña sin quedar atascado; el resto
           // ni siquiera puede entrar sin camino.
-          const slow = u.type !== 'ENG' && (((n.t === T.RIO && !sea) || n.t === T.MONTANA) && !isRoad(n)) ||
+          const slow = u.type !== 'ENG' && (((n.t === T.RIO && !sea) || n.t === T.MONTANA) && !isRoad(n) && !n.br) ||
             (u.type === 'CAB' && n.t === T.COLINA && !isRoad(n) && !has(f, 'CIV_TYPE_NOMAD') && !has(f, 'TACTIC_MOBILE_WAR'));
           if (n.u && n.u.owner === u.owner) {
             // Tropa aliada: no es un muro y tampoco debe bloquear aunque esté
@@ -1645,7 +1774,7 @@
           if (n.u) continue;
           // Los convoyes ocupan su hexágono: no se atraviesan, se asaltan.
           if (caravanAt(g, y)) continue;
-          if (!sea && n.o !== u.owner) continue;
+          if (!sea && n.o !== u.owner && !engMission) continue;
           const old = dist.get(y);
           if (old !== undefined && old <= nd) continue;
           dist.set(y, nd);
@@ -1679,7 +1808,7 @@
           if (n.u && n.u.owner === u.owner) return;
           if ((n.o === u.owner && !(n.u && n.u.owner !== u.owner)) || !canStep(u, n, f)) return;
           if (n.burn > 0 && n.o !== u.owner) return;      // A3.3.2 · SCORCHED_EARTH: cenizas no capturables
-          if (u.type === 'SIE' && n.t === T.RIO && !isRoad(n)) return;
+          if (u.type === 'SIE' && n.t === T.RIO && !isRoad(n) && !n.br) return;
           const dirY = dirBetween(g, x, y);
           const st = d === 0 ? true : (straight && dirY === dir);
           const lvl = d + 1;
@@ -1710,6 +1839,7 @@
     // desde la costa y el barco de guerra aborda las que navegan a su lado.
     tradeRaidOptions(g, c, u, out, launch);
     doctrineOptions(g, ci, c, u, f, out);
+    engineerOptions(g, ci, c, u, f, out);
     return out;
   };
 
@@ -1782,6 +1912,32 @@
     }
     // B3.3.3 · LAST_STAND_FORT: marcar los asaltos que la guarnición absorberá
     for (const [i, o] of out) if (o.k === 'atk' && o.ok && needsLastStand(g, u, i)) o.lastStand = true;
+  }
+  // ---------- ingeniero y puentes ----------
+  // El puente es una mutación del TERRENO (c.br), no un edificio: sobrevive al
+  // cambio de dueño, la ve todo el mundo y cualquiera puede cruzarlo o
+  // destruirlo. Se construye con el ingeniero encima de un río o montaña sin
+  // edificio; la demolición la ejecutan ingenieros (encima) o asedio (a rango).
+  function engineerOptions(g, ci, c, u, f, out) {
+    const E = HF.CFG.engineer;
+    if (!E || !E.bridge) return;
+    if (u.type === 'ENG' && u.at > 0) {
+      if (c.br) {
+        if (E.bridge.demolish.indexOf('ENG') >= 0) putAlt(out, ci, { k: 'unbridge', from: ci });
+      } else if (!c.b && E.bridge.terrains.indexOf(c.t) >= 0 && (c.o === u.owner || c.o === -1)) {
+        const prov = HF.provOf(g, f, c);
+        putAlt(out, ci, { k: 'bridge', prov, cost: E.bridge.cost });
+      }
+    }
+    if (u.type === 'SIE' && u.at > 0 && E.bridge.demolish.indexOf('SIE') >= 0) {
+      const sr = c.t === T.COLINA ? HF.UNITS.SIE.shootHill : HF.UNITS.SIE.shoot;
+      for (const d of grid(g).list) {
+        const t = g.cells[d.i];
+        if (!t || !t.br || t.i === ci) continue;
+        if (HF.hexDist(c, t) > sr) continue;
+        putAlt(out, t.i, { k: 'unbridge', from: ci });
+      }
+    }
   }
   function dirBetween(g, a, b) { return grid(g).nb[a].indexOf(b); }
 
@@ -2036,6 +2192,39 @@
       f.wonderCell = t.i; f.wonderTurns = 0;
       u.at = 0; u.mv = 0;
       if (human) ev(g, to, 'Pirámide erigida: resiste ' + D.wonderStandTurns + ' turnos', 'good');
+    } else if (opt.k === 'bridge') {
+      // El ingeniero tiende un puente sobre el río/montaña que pisa. Mutación
+      // permanente del terreno: no cambia el dueño de la casilla.
+      if (!HF.CFG.engineer || u.type !== 'ENG') return { ok: false, msg: 'Solo un ingeniero puede construir puentes' };
+      if (t.u !== u) return { ok: false, msg: 'El ingeniero debe estar sobre la casilla' };
+      if (t.br) return { ok: false, msg: 'Ya hay un puente en esta casilla' };
+      if (t.b) return { ok: false, msg: 'La casilla ya tiene una construcción' };
+      if ((HF.CFG.engineer.bridge.terrains || []).indexOf(t.t) < 0) return { ok: false, msg: 'Solo se puede construir sobre río o montaña' };
+      if (t.o !== u.owner && t.o !== -1) return { ok: false, msg: 'No puedes construir en territorio enemigo' };
+      if (HF.CFG.engineer.singleTier) t.u.tier = 1;
+      if (!costOk(stockOf(f, opt.prov), opt.cost)) return { ok: false, msg: 'Recursos insuficientes en la provincia' };
+      if (human) snap(g); else noUndo(g);
+      pay(f, opt.prov, opt.cost);
+      t.br = 1; t.brOwner = u.owner; t.brTurn = g.turn;
+      u.mv = 0; u.at = 0; g._trade = null;
+      if (human) ev(g, to, 'Puente construido: río/montaña transitable para todos', 'good');
+    } else if (opt.k === 'unbridge') {
+      // Demolición: un ingeniero encima o una catapulta a distancia. El puente
+      // vuelve a ser río/montaña intransitable para las tropas normales.
+      if (!t.br) return { ok: false, msg: 'No hay puente que destruir' };
+      if (u.type === 'ENG') {
+        if (from !== to) return { ok: false, msg: 'El ingeniero debe estar sobre el puente' };
+      } else if (u.type === 'SIE') {
+        const sr = c.t === T.COLINA ? HF.UNITS.SIE.shootHill : HF.UNITS.SIE.shoot;
+        if (HF.hexDist(c, t) > sr) return { ok: false, msg: 'El puente está fuera de alcance' };
+      } else {
+        return { ok: false, msg: 'Esta unidad no puede destruir puentes' };
+      }
+      if (human) snap(g); else noUndo(g);
+      t.br = 0; delete t.brOwner; delete t.brTurn;
+      u.at = 0; if (u.type === 'ENG') u.mv = 0;
+      g._trade = null;
+      if (human) ev(g, to, 'Puente destruido: el paso vuelve a estar cortado', 'good');
     }
     if (opt.k === 'shoot' && t.u) { t.deg = Math.max(t.deg, 1); }
     HF.updateFog(g);
@@ -2140,16 +2329,22 @@
     return c;
   };
   const clampTier = t => Math.max(1, Math.min(3, t | 0 || 1));
+  // El Ingeniero es nivel único: cualquier petición de tier superior se
+  // resuelve como N1 (no existe N2/N3).
+  const unitTier = (type, tier) => (type === 'ENG' && HF.CFG.engineer && HF.CFG.engineer.singleTier)
+    ? 1 : clampTier(tier);
   // coste × rango para el reclutamiento directo de T2/T3
   HF.recruitCost = (g, f, type, tier) => {
-    const c = HF.unitCost(g, f, type), n = clampTier(tier);
+    const c = HF.unitCost(g, f, type), n = unitTier(type, tier);
     for (const k in c) c[k] *= n;
     return c;
   };
   // casillas donde se puede reclutar y, para cada una, las provincias que podrían pagarlo
   function recruitScan(g, type, tier) {
-    const f = g.f[g.cur], out = new Map(), def = HF.UNITS[type], t = clampTier(tier);
-    if (!def || (t > 2 && has(f, 'ASCETIC_COMMUNE'))) return out;
+    const f = g.f[g.cur], out = new Map(), def = HF.UNITS[type];
+    if (!def) return out;
+    const t = unitTier(type, tier);
+    if (t > 2 && has(f, 'ASCETIC_COMMUNE')) return out;
     const gr = grid(g), srcs = g.cells.filter(c => c && c.o === f.id && c.sup && def.from.indexOf(c.b) >= 0);
     if (!srcs.length) return out;
     const cost = HF.recruitCost(g, f, type, t);
@@ -2177,7 +2372,7 @@
   HF.recruitCells = (g, type, tier) => Array.from(recruitScan(g, type, tier).keys());
   HF.recruitScan = recruitScan;
   function recruitRaw(g, type, ci, comp, tier) {
-    const f = g.f[g.cur], t = clampTier(tier);
+    const f = g.f[g.cur], t = unitTier(type, tier);
     if (g.over) return { ok: false, msg: 'Partida terminada' };
     if (t > 2 && has(f, 'ASCETIC_COMMUNE')) return { ok: false, msg: 'El dogma ascético prohíbe el Tier 3' };
     const comps = recruitScan(g, type, t).get(ci);
@@ -2186,7 +2381,11 @@
     if (f.human) snap(g);
     pay(f, comp != null ? comp : comps[0], cost);
     const c = g.cells[ci];
-    c.u = { type, tier: t, owner: f.id, mv: 1, at: 1 }; c.tomb = 0;
+    c.u = { type, tier: t, owner: f.id, mv: 1, at: 1 };
+    // El Ingeniero carga suministros al nacer: N turnos de autonomía si queda
+    // incomunicado. Se guarda en la propia unidad para que viaje en el save.
+    if (type === 'ENG' && HF.CFG.engineer) c.u.supply = HF.CFG.engineer.supplyTurns;
+    c.tomb = 0;
     // reclutar en casilla neutral la ocupa y consume el movimiento
     if (!HF.UNITS[type].naval && c.o !== f.id) { c.o = f.id; c.cap = 0; c.u.mv = 0; g._trade = null; HF.supply(g); }
     if (f.human) g.stat.recruited++;
@@ -2347,6 +2546,16 @@
   HF.territory = (g, i) => g.cells.filter(c => c && c.o === i).length;
   HF.checkEnd = function (g) {
     if (g.over) return;
+    if (g.online) {
+      const alive = g.f.filter(f => f.alive);
+      if (g.f.length > 1 && alive.length === 1) return finish(g, alive[0].id, 'Dominación total');
+      if (!alive.length) return finish(g, -1, 'Todas las civilizaciones han caído');
+      for (const f of alive) {
+        const w = HF.winTag(g, f);
+        if (w) return finish(g, f.id, w);
+      }
+      return;
+    }
     const me = g.f[0];
     if (!me.alive) return finish(g, -1, 'Tu civilización ha caído');
     if (g.f.slice(1).every(f => !f.alive) && g.f.length > 1) return finish(g, 0, 'Dominación total');
@@ -2374,10 +2583,41 @@
     if (has(f, 'GOLDEN_ERA_STREAK') && f.goodStreak >= HF.CFG.win.goldenEra) return 'Edad Dorada';
     return null;
   };
-  function finish(g, winner, reason) {
-    g.over = { winner, reason, turn: g.turn, won: winner === 0 };
+  function finish(g, winner, reason, cause) {
+    const endedAt = Date.now();
+    if (!(g.startedAt > 0)) g.startedAt = endedAt;
+    g.over = {
+      winner, reason, turn: g.turn, won: winner === 0,
+      elapsedMs: Math.max(0, endedAt - g.startedAt),
+      cause: cause || deriveCause(reason)
+    };
+    g.endedAt = endedAt;
     HF.recordTimeline(g);
   }
+  // Palabra corta por la que terminó la partida (usada en el resumen final).
+  function deriveCause(reason) {
+    if (!reason) return 'Derrota';
+    if (reason.toLowerCase().includes('caido')) return 'Caída';
+    if (reason.toLowerCase().includes('tiempo')) return 'Tiempo';
+    if (reason.toLowerCase().includes('blitz')) return 'Blitz';
+    if (reason.toLowerCase().includes('dominacion')) return 'Dominación';
+    if (reason.toLowerCase().includes('piramide')) return 'Pirámide';
+    if (reason.toLowerCase().includes('bancarrota')) return 'Bancarrota';
+    if (reason.toLowerCase().includes('oro')) return 'Oro';
+    if (reason.toLowerCase().includes('ciudad')) return 'Ciudades';
+    if (reason.toLowerCase().includes('sobrevivir')) return 'Sobrevive';
+    if (reason.toLowerCase().includes('territorio')) return 'Territorio';
+    return 'Derrota';
+  }
+  HF.formatGameDuration = function (ms) {
+    const totalSeconds = Math.max(0, Math.floor((+ms || 0) / 1000));
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor(totalSeconds % 3600 / 60);
+    const seconds = totalSeconds % 60;
+    if (hours) return hours + ' h ' + minutes + ' min ' + seconds + ' s';
+    if (minutes) return minutes + ' min ' + seconds + ' s';
+    return seconds + ' s';
+  };
   HF.recordTimeline = g => {
     g.timeline.push({ t: g.turn, terr: g.f.map(f => HF.territory(g, f.id)), gold: g.f.map(f => f.gold), units: g.f.map(f => g.cells.filter(c => c && c.u && c.u.owner === f.id).length) });
   };
@@ -2670,6 +2910,7 @@
     save_rs(g);
     if (HF.Diplomacy) { try { HF.Diplomacy.ensure(g); } catch (e) { if (HF.dipError) HF.dipError('serialize', e); } }
     for (const k of Object.keys(g)) if (k[0] !== '_' && k !== 'undo' && k !== 'fogMap' && k !== 'isReplay' && k !== 'noReplay') o[k] = g[k];
+    if (HF.Diplomacy && HF.Diplomacy.plainFaction) o.f = g.f.map(HF.Diplomacy.plainFaction);
     // La identidad del historial debe sobrevivir al guardar/reanudar.
     if (g.replayId) o.replayId = g.replayId;
     if (g.replayCreatedAt) o.replayCreatedAt = g.replayCreatedAt;
@@ -2679,12 +2920,13 @@
       if (!c) return null;
       const d = { i: c.i, q: c.q, r: c.r };
       for (const k of ['t', 'res', 'b', 'o', 'cap', 'tomb', 'deg', 'sup', 'conq',
-        'burn', 'fire', 'wonder', 'wonderAt', 'lastStand', 'lastStandTurn', 'builtTurn', 'firedTurn', 'noCamp', 'iso', 'autoCampTurn', 'city']) if (c[k]) d[k] = c[k];
+        'burn', 'fire', 'wonder', 'wonderAt', 'lastStand', 'lastStandTurn', 'builtTurn', 'firedTurn', 'noCamp', 'iso', 'autoCampTurn', 'city', 'br', 'brOwner', 'brTurn']) if (c[k]) d[k] = c[k];
       // El dueño 0 es un valor válido: se guarda aparte de la lista anterior.
       if (c.tombOwner != null) d.tombOwner = c.tombOwner;
       if (c.tombUnit) d.tombUnit = c.tombUnit;
       if (c.comp !== undefined) d.comp = c.comp;
       if (c.degBy != null) d.degBy = c.degBy;         // el dueño 0 es un valor válido
+      if (c.brOwner != null) d.brOwner = c.brOwner;   // el dueño 0 es válido
       if (c.trap != null) d.trap = c.trap;           // el dueño 0 es un valor válido
       if (c.trapTurn != null) d.trapTurn = c.trapTurn;
       // DIPLOMACIA: guardar borderControl y tradeRoutes
@@ -2742,6 +2984,10 @@
     g.cells = o.cells.map(c => c && Object.assign(HF.newCell(c), c));
     // Partidas guardadas antes de los nombres de ciudad: se bautizan ahora.
     for (const c of g.cells) if (c && (c.b === B.PUEBLO || c.b === B.CIUDAD) && !c.city) c.city = HF.pickCityName(g);
+    // Ingenieros de guardados antiguos: reciben su carga de suministros.
+    for (const c of g.cells) if (c && c.u && c.u.type === 'ENG' && c.u.supply == null && HF.CFG.engineer) {
+      c.u.supply = HF.CFG.engineer.supplyTurns;
+    }
     for (const c of g.cells) if (c && c.u && c.u.pa !== undefined) { c.u.mv = c.u.at = c.u.pa; delete c.u.pa; }
     g.fogMap = o.fogMap ? Int8Array.from(o.fogMap) : null;
     g._customCells = o._customCells || null;

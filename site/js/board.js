@@ -607,6 +607,43 @@
     ctx.restore();
     return { x: tx, y: ty, font, w: hw * 2, h: font, margin };
   };
+  // Barra delgada de XP bajo la unidad: xp/100 con color por umbral.
+  P.drawVeteranBar = function (ctx, u, x, y, fs) {
+    if (!u || u.xp == null) return null;
+    const xp = Math.max(0, Math.min(100, u.xp | 0));
+    const barW = fs * 1.0;
+    const barH = Math.max(2, fs * .06);
+    const bx = x - barW / 2;
+    const by = y + fs * .5;
+    let color = '#6b7280';                       // gris < 25
+    if (xp >= 75) color = '#fbbf24';             // dorado 75+
+    else if (xp >= 50) color = '#a855f7';        // morado 50-74
+    else if (xp >= 25) color = '#3b82f6';        // azul 25-49
+    ctx.save();
+    ctx.fillStyle = 'rgba(8,14,28,.6)';
+    ctx.fillRect(bx, by, barW, barH);
+    ctx.fillStyle = color;
+    ctx.fillRect(bx, by, barW * (xp / 100), barH);
+    ctx.restore();
+    return { x: bx, y: by, w: barW, h: barH, color, xp };
+  };
+  // Estrella ★ sobre la unidad cuando xp >= 75 (unidad veterana).
+  P.drawChevron = function (ctx, u, x, y, fs) {
+    if (!u || u.xp == null || u.xp < 75) return null;
+    const size = Math.max(7, fs * .3);
+    const cx = x, cy = y - fs * .62;
+    ctx.save();
+    ctx.font = '700 ' + size + 'px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(2, size * .45);
+    ctx.strokeStyle = 'rgba(8,14,28,.9)';
+    ctx.strokeText('★', cx, cy);
+    ctx.fillStyle = '#fde047';
+    ctx.fillText('★', cx, cy);
+    ctx.restore();
+    return { x: cx, y: cy, size };
+  };
   P._drawHop = function (ctx, now, fs) {
     const h = this.hop; if (!h) return;
     const t = Math.min(1, (now - h.t0) / h.dur);
@@ -705,7 +742,7 @@
     return false;
   };
   P._natoTerrain = function (c, u) {
-    return (u.type === 'INF' || u.type === 'ENG') && (c.t === T.COLINA || c.t === T.MONTANA);
+    return !c.br && (u.type === 'INF' || u.type === 'ENG') && (c.t === T.COLINA || c.t === T.MONTANA);
   };
   P.drawNatoCounter = function (ctx, c, u, x, y, fs) {
     const g = this.game;
@@ -809,7 +846,7 @@
     if (c.u) return null;                       // con guarnición ya lo dice su ficha
     const g = this.game;
     const def = g && HF.defenseAt ? HF.defenseAt(g, c.i) : 0;
-    const ter = c.t === T.COLINA ? 1 : c.t === T.MONTANA ? 2 : 0;
+    const ter = c.br ? 0 : c.t === T.COLINA ? 1 : c.t === T.MONTANA ? 2 : 0;
     if (!def && !ter) return null;
     const parts = [];
     if (def) parts.push({ t: '🛡' + def, c: c.deg > 0 ? '#f87171' : (this._natoAura(g, c) ? '#38bdf8' : '#f4efea') });
@@ -859,7 +896,7 @@
     // OTAN: justo encima del marco de la ficha (no la tapa). Resto de vistas:
     // sobre el cuerpo de la unidad, nunca por debajo de su dibujo.
     const cx = x;
-    const cy = nato ? y - fs * .42 : y - fs * .06;
+    const cy = nato ? y - fs * .42 : y - fs * .08;
     // Punto pequeño: no debe competir con el arte ni con la ficha OTAN.
     const r = Math.max(2.0, fs * (nato ? .075 : .095));
     ctx.save();
@@ -1283,6 +1320,16 @@
         const rk = RES_ART_KEY[c.res];
         if (rk) HF.art.drawStretched(ctx, 'resource', rk, x, y - fs * .08, fs * RES_BOX, fs * RES_BOX, SPRITE_STRETCH);
       }
+      // Puente: mutación permanente del terreno. Es suelo, no edificio: se
+      // pinta bajo recursos, construcciones y tropas, y tapa río/montaña.
+      if (!editor && c.br) {
+        const bw = fs * 2.2, bh = fs * 1.2;
+        if (!HF.art.draw(ctx, 'misc', 'bridge', x, y, bw, bh)) {
+          ctx.font = fs * .7 + 'px sans-serif';
+          ctx.fillText('🌉', x, y);
+          ctx.font = em + 'px sans-serif';
+        }
+      }
       if (c.b) {
         const treeDim = (politic || tactical) && c.b === B.ARBOL;
         if (treeDim) ctx.globalAlpha = politic ? .2 : .4;
@@ -1433,7 +1480,11 @@
     // Nivel de las unidades (vista normal): pasada final, dentro de su propia
     // casilla. Al pintarse después de todas las casillas, ni el edificio ni la
     // unidad del hexágono contiguo pueden taparlo.
-    for (const L of unitLevels) this.drawUnitLevel(ctx, L.u, L.x, L.y, fs);
+    for (const L of unitLevels) {
+      this.drawUnitLevel(ctx, L.u, L.x, L.y, fs);
+      this.drawVeteranBar(ctx, L.u, L.x, L.y, fs);
+      this.drawChevron(ctx, L.u, L.x, L.y, fs);
+    }
     // Semáforo de acciones de las unidades propias: pasada final, encima de
     // todas las unidades, y dentro de su propia casilla.
     for (const S of unitStatus) this.drawUnitStatus(ctx, S.u, S.x, S.y, fs);

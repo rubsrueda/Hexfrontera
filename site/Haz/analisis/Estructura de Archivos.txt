@@ -1,0 +1,17 @@
+/nexus-ppm/
+|
+|-- index.html              // Página principal y de inicio de sesión
+|
+|   |-- dashboard.html      // El panel principal después de iniciar sesión
+|
+|-- /assets/
+|   |-- /css/
+|   |   |-- style.css       // Tus estilos principales
+|   |
+|   |-- /js/
+|   |   |-- auth.js         // Lógica para autenticación (login/logout)
+|   |   |-- supabaseClient.js // Configuración del cliente de Supabase
+|   |   |-- app.js          // Lógica principal del dashboard
+|   |
+|   |-- /images/
+|       |-- logo.png        // Tu logo
