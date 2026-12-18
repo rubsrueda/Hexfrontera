@@ -51,7 +51,7 @@ if (!scripts.length) {
 // Assets que el juego necesita en producción. Los originales de alta resolución
 // y cualquier material de trabajo deben vivir FUERA del repositorio público.
 const STATIC_FILES = [
-  'manifest.json', 'icon.svg', 'sw.js'
+  'manifest.json', 'icon.svg', 'sw.js', 'ai_patterns_v4.json'
 ];
 const STATIC_DIRS = [
   'art', 'assets', 'fonts'

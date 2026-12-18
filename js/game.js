@@ -190,25 +190,7 @@
       q('#res').innerHTML = (prov != null ? '<span>📍</span>' : '') +
         `<span class="res-clickable" data-res="gold" title="Ingreso bruto +${pv.inc.gold} · mantenimiento −${pv.upkeepGold}${loan ? ` · préstamo −${loan}` : ''}${detail ? ` · ${detail}` : ''} · TOTAL facción: mantenimiento −${totalUpGold} (click para ver detalle)">${resIco('gold')}${sk.gold}<i class="pos">+${pv.inc.gold}</i><small class="upk" id="upkGold">−${upGold}</small></span>` +
         `<span class="res-clickable" data-res="food" title="Ingreso bruto +${pv.inc.food} · mantenimiento −${pv.upkeep}${detail ? ` · ${detail}` : ''} · TOTAL facción: mantenimiento −${totalUpFood} (click para ver detalle)">${resIco('food')}${sk.food}<i class="pos">+${pv.inc.food}</i><small class="upk" id="upkFood">−${upFood}</small></span>` +
-        `<span class="res-clickable" data-res="wood" title="Madera disponible · ingreso +${pv.inc.wood} (click para ver detalle)">${resIco('wood')}${sk.wood}${pv.inc.wood ? `<i class="pos">+${pv.inc.wood}</i>` : ''}</span>` +
-        `<span title="Mantenimiento total de la facción (todas las provincias)" style="opacity:.85">Σ${totalUpFood}</span>` +
-        `${trL ? `<span title="Rutas terrestres activas">🛣${trL}</span>` : ''}` +
-        `${trS ? `<span title="Rutas marítimas activas">⛵${trS}</span>` : ''}` +
-        (() => {
-          // Convoyes a la vista que se pueden saquear: el contador mantiene la
-          // guerra al comercio presente sin necesidad de buscarlos a mano.
-          const vis = (g.caravans || []).filter(c => {
-            if (!c || c.dead) return false;
-            const cell = g.cells[c.path[c.pos]];
-            if (!cell) return false;
-            if (c.owner === P) return true;
-            if (c.owner === -1) return g.fog === 'NONE' || (g.fogMap && g.fogMap[cell.i] >= 1);
-            return HF.visible(g, cell.i);
-          });
-          const lootable = vis.filter(c => c.owner !== P).length;
-          if (!vis.length) return '';
-          return `<span id="hudCars" class="res-clickable" title="${vis.length} convoyes a la vista · ${lootable} saqueables. Pulsa para verlos">🐫${vis.length}${lootable ? `<i class="pos">⚔${lootable}</i>` : ''}</span>`;
-        })();
+        `<span class="res-clickable" data-res="wood" title="Madera disponible · ingreso +${pv.inc.wood} (click para ver detalle)">${resIco('wood')}${sk.wood}${pv.inc.wood ? `<i class="pos">+${pv.inc.wood}</i>` : ''}</span>`;
       // Cuando el mantenimiento cambia de verdad (reclutar, fusionar, perder
       // una unidad, cambiar de provincia...) el chip parpadea en ámbar para que
       // el cambio no pase desapercibido en la barra superior.
@@ -291,18 +273,27 @@
       requestAnimationFrame(loop);
     }
     // El motor de banter empuja burbujas por aquí (no conoce el estado interno).
+    // Las burbujas de tipo 'tutorial' son persistentes (vida muy larga) hasta que
+    // el jugador hace clic en el tablero.
     HF.bubbleAt = (gg, i, txt, kind, life) => {
       if (!cur || cur.g !== gg || gg.over) return;
-      st.bubbles.push({ i, txt, kind: kind || 'ally', life: life || 3, born: performance.now() });
-      if (st.bubbles.length > 12) st.bubbles.shift();
+      const l = kind === 'tutorial' ? (life || 999) : (life || 3);
+      st.bubbles.push({ i, txt, kind: kind || 'ally', life: l, lifeMax: l, born: performance.now() });
+      if (kind !== 'tutorial' && st.bubbles.length > 12) st.bubbles.shift();
       startBubbles();
+    };
+
+    // Borra todas las burbujas de tutorial (se llama al hacer clic en el tablero).
+    HF.clearTutorialBubbles = () => {
+      if (!st) return;
+      st.bubbles = st.bubbles.filter(b => b.kind !== 'tutorial');
     };
 
     function pumpEvents() {
       for (; st.evPtr < g.events.length; st.evPtr++) {
         const e = g.events[st.evPtr];
         if (e.i == null || !HF.visible(g, e.i)) { if (e.i == null) HF.toast(e.txt, 2800); continue; }
-        st.bubbles.push({ i: e.i, txt: e.txt, kind: e.kind, life: 3, born: performance.now() });
+        st.bubbles.push({ i: e.i, txt: e.txt, kind: e.kind, life: 3, lifeMax: 3, born: performance.now() });
       }
       startBubbles();
     }
@@ -796,44 +787,53 @@
           `;
         }).join('');
 
-        return `<div class="veteran-card" data-ci="${r.ci}" style="border:1px solid #444;border-radius:10px;padding:12px;margin-bottom:12px;background:#1a1a2e">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-            <div>
-              <b style="font-size:1.15em">${r.unitName}</b>
-              <span class="small" style="margin-left:8px">N${u.tier}</span>
+        const collapsedByDefault = rows.length > 2;
+        const toggleIcon = collapsedByDefault ? '▶' : '▼';
+        const bodyStyle = collapsedByDefault ? 'display:none' : '';
+
+        return `<div class="veteran-card" data-ci="${r.ci}" style="border:1px solid #444;border-radius:8px;padding:8px;margin-bottom:8px;background:#1a1a2e">
+          <!-- Cabecera compacta (siempre visible, clic para expandir/colapsar) -->
+          <div class="vet-header" data-act="toggle-${r.ci}" data-ci="${r.ci}" style="display:flex;align-items:center;gap:6px;margin-bottom:6px;cursor:pointer;width:100%;text-align:left;padding:6px 8px;border-radius:6px;background:#1e1e38">
+            <div style="flex:1;min-width:0">
+              <div style="display:flex;justify-content:space-between;align-items:baseline">
+                <b style="font-size:1em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${r.unitName}</b>
+                <span class="vet-xp" style="font-size:0.78em;color:#888">XP ${u.xp}</span>
+              </div>
+              <div style="display:flex;gap:5px;font-size:0.82em;color:#ccc;white-space:nowrap">
+                <span>${D.icon || ''} N${u.tier} · ${u.type}</span>
+                <span class="vet-stats" style="font-weight:700">⚔️${curAtk} 🛡️${curDef} 🥾${curMv}</span>
+              </div>
             </div>
-            <div style="text-align:right">
-              <div class="small vet-xp">XP: ${u.xp}</div>
-              <div style="font-size:0.9em;color:#fbbf24">${D.icon || ''}</div>
+            <span class="vet-toggle-icon" data-act="toggle-${r.ci}" data-ci="${r.ci}" style="padding:2px 6px;border:1px solid #555;border-radius:4px;background:#24243e;color:#fff;cursor:pointer;font-size:0.8em">${toggleIcon}</span>
+          </div>
+          <!-- Cuerpo colapsable -->
+          <div class="vet-body${collapsedByDefault ? ' vet-collapsed' : ''}" style="margin-top:6px;padding-top:6px;border-top:1px solid #333${collapsedByDefault ? ';display:none' : ''}">
+            <!-- Vista previa stats finales -->
+            <div class="veteran-card-preview" style="margin-bottom:6px;padding:6px;background:#24243e;border-radius:5px;border:1px solid ${prev.ok ? '#4ade80' : '#ef4444'}">
+              <span style="font-size:0.75em;color:#888;margin-right:6px">Vista previa:</span>
+              <span class="prev-atk" style="color:${prev.atk < curAtk ? '#ef4444' : prev.atk > curAtk ? '#4ade80' : '#fff'}">⚔️${prev.atk}</span>
+              <span class="prev-def" style="color:${prev.def < curDef ? '#ef4444' : prev.def > curDef ? '#4ade80' : '#fff'}">🛡️${prev.def}</span>
+              <span class="prev-mv" style="color:${prev.mv < curMv ? '#ef4444' : prev.mv > curMv ? '#4ade80' : '#fff'}">🥾${prev.mv}</span>
+              ${!prev.ok ? ' <span style="color:#ef4444;font-size:0.75em">⚠ algún atributo < 1</span>' : ''}
             </div>
-          </div>
-          <div style="font-size:0.85em;color:#aaa;margin-bottom:10px">${u.type}</div>
-
-          <!-- Vista previa stats finales -->
-          <div class="veteran-card-preview" style="margin-bottom:10px;padding:8px;background:#24243e;border-radius:6px;border:1px solid ${prev.ok ? '#4ade80' : '#ef4444'}">
-            <span style="font-size:0.8em;color:#888;margin-right:8px">Vista previa:</span>
-            <span class="prev-atk" style="color:${prev.atk < curAtk ? '#ef4444' : prev.atk > curAtk ? '#4ade80' : '#fff'}">⚔️${prev.atk}</span>
-            <span class="prev-def" style="color:${prev.def < curDef ? '#ef4444' : prev.def > curDef ? '#4ade80' : '#fff'}">🛡️${prev.def}</span>
-            <span class="prev-mv" style="color:${prev.mv < curMv ? '#ef4444' : prev.mv > curMv ? '#4ade80' : '#fff'}">🥾${prev.mv}</span>
-            ${!prev.ok ? ' <span style="color:#ef4444;font-size:0.8em">⚠ algún atributo < 1</span>' : ''}
-          </div>
-
-          <!-- Controles +1 / -1 por atributo -->
-          <div style="margin-bottom:10px">
-            <div style="font-size:0.8em;color:#888;margin-bottom:6px">Modificar atributos (+1 / −1):</div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap">${attrsHtml}</div>
-          </div>
-
-          <!-- Subir de nivel -->
-          <div style="margin-bottom:10px">
-            <button type="button" class="vet-tier-btn" data-act="tier" ${!r.canPromote ? 'disabled' : ''} style="width:100%;padding:8px;border:2px solid ${r.canPromote ? (ch.tier ? '#fbbf24' : '#b45309') : '#444'};background:${ch.tier ? '#3a3a6e' : '#24243e'};color:${r.canPromote ? '#fbbf24' : '#666'};border-radius:6px;cursor:pointer;font-weight:700;font-size:0.9em">
-              ${r.canPromote ? (ch.tier ? '✔' : '⭐') + ' Subir a Nivel ' + (u.tier + 1) + ' (Reinicia XP)' : '⭐ Nivel máximo alcanzado'}
-            </button>
-          </div>
-
-          <!-- Nombre personalizado -->
-          <div style="margin-bottom:0">
-            <input class="veteran-name" type="text" maxlength="24" value="${HF.esc(u.name || '')}" placeholder="Nombre personalizado de la unidad..." style="width:100%;padding:6px;border-radius:5px;border:1px solid #555;background:#24243e;color:#fff;font-size:0.9em">
+            <!-- Controles +1 / -1 por atributo -->
+            <div style="margin-bottom:6px">
+              <div style="font-size:0.75em;color:#888;margin-bottom:4px">Modificar atributos (+1 / −1):</div>
+              <div style="display:flex;gap:4px;flex-wrap:wrap">${attrsHtml}</div>
+            </div>
+            <!-- Subir de nivel -->
+            <div style="margin-bottom:6px">
+              <button type="button" class="vet-tier-btn" data-act="tier" ${!r.canPromote ? 'disabled' : ''} style="width:100%;padding:7px;border:2px solid ${r.canPromote ? (ch.tier ? '#fbbf24' : '#b45309') : '#444'};background:${ch.tier ? '#3a3a6e' : '#24243e'};color:${r.canPromote ? '#fbbf24' : '#666'};border-radius:5px;cursor:pointer;font-weight:700;font-size:0.85em">
+                ${r.canPromote ? (ch.tier ? '✔' : '⭐') + ' Nivel ' + (u.tier + 1) + ' (XP=0)' : '⭐ Nivel máximo'}
+              </button>
+            </div>
+            <!-- Nombre personalizado (plegado tras acción secundaria) -->
+            <div style="margin-bottom:0">
+              <button type="button" class="vet-name-btn" data-act="name-${r.ci}" style="width:100%;padding:6px;border:1px solid #555;border-radius:5px;background:#24243e;color:#fff;cursor:pointer;font-size:0.85em;text-align:left">✏️ Renombrar unidad</button>
+              <div class="vet-name-wrap" style="display:none;margin-top:5px">
+                <input class="veteran-name" type="text" maxlength="24" value="${HF.esc(u.name || '')}" placeholder="Nombre personalizado de la unidad..." style="width:100%;padding:5px;border-radius:4px;border:1px solid #555;background:#24243e;color:#fff;font-size:0.85em">
+              </div>
+            </div>
           </div>
         </div>`;
       }
@@ -928,13 +928,17 @@
         }
       }
 
-      const html = `<h3>⭐ Gestión de veteranos — Turno ${g.turn}</h3>
-        <div class="small" style="margin-bottom:8px">Elige qué subir (+1) y qué bajar (−1) por unidad, o asciende de nivel. Ningún atributo puede quedar por debajo de 1.</div>
-        <div id="vet-cards-container"></div>
-        <div class="row" style="margin-top:14px;display:flex;gap:12px;justify-content:flex-end">
-          <button id="vetPostpone" style="padding:10px 20px;border-radius:6px;border:1px solid #555;background:#24243e;color:#fff;cursor:pointer;font-size:0.95em">Posponer</button>
-          <button id="vetApply" style="padding:10px 24px;border-radius:6px;border:none;background:#fbbf24;color:#1a1a2e;cursor:pointer;font-weight:700;font-size:0.95em">Aplicar</button>
-        </div>`;
+      const html = `<div style="display:flex;flex-direction:column;height:100%">
+        <h3 style="margin:0 0 6px 0;font-size:1.15em">⭐ Gestión de veteranos — Turno ${g.turn}</h3>
+        <div class="small" style="margin:0 0 8px 0;color:#bbb;font-size:0.85em">Elige qué subir (+1) y qué bajar (−1) por unidad, o asciende de nivel. Ningún atributo puede quedar por debajo de 1.</div>
+        <div id="vet-scroll" style="flex:1;overflow-y:auto;overflow-x:hidden;padding-right:6px">
+          <div id="vet-cards-container"></div>
+        </div>
+        <div id="vet-bar" style="position:sticky;bottom:0;left:0;right:0;display:flex;gap:8px;justify-content:flex-end;padding:10px 12px;background:rgba(26,26,46,0.97);border-top:1px solid #444;z-index:10;backdrop-filter:blur(6px)">
+          <button id="vetPostpone" style="padding:8px 16px;border-radius:6px;border:1px solid #555;background:#24243e;color:#fff;cursor:pointer;font-size:0.9em">Posponer</button>
+          <button id="vetApply" style="padding:8px 20px;border-radius:6px;border:none;background:#fbbf24;color:#1a1a2e;cursor:pointer;font-weight:700;font-size:0.9em">Aplicar</button>
+        </div>
+      </div>`;
       HF.modal(html, m => {
         const container = m.querySelector('#vet-cards-container');
         const applyBtn = m.querySelector('#vetApply');
@@ -943,8 +947,36 @@
 
         renderCards(container);
 
-        // Asignar listeners una sola vez (event delegation)
+        // Un único event listener de delegación: maneja toggle, nombre, atributos y tier.
         container.addEventListener('click', function (e) {
+          // Toggle colapsar/expandir (cabecera de la tarjeta o ícono ▶/▼)
+          const toggleBtn = e.target.closest('.vet-header, .vet-toggle-icon');
+          if (toggleBtn) {
+            e.preventDefault();
+            e.stopPropagation();
+            const card = toggleBtn.closest('.veteran-card');
+            if (!card) return;
+            const body = card.querySelector('.vet-body');
+            const toggleIcon = card.querySelector('.vet-toggle-icon');
+            const collapsed = body.classList.toggle('vet-collapsed');
+            body.style.display = collapsed ? 'none' : '';
+            if (toggleIcon) toggleIcon.textContent = collapsed ? '▶' : '▼';
+            return;
+          }
+          // Mostrar / ocultar campo de renombrado
+          const nameBtn = e.target.closest('.vet-name-btn');
+          if (nameBtn) {
+            e.preventDefault();
+            e.stopPropagation();
+            const card = nameBtn.closest('.veteran-card');
+            if (!card) return;
+            const wrap = card.querySelector('.vet-name-wrap');
+            const shown = wrap.style.display === '';
+            wrap.style.display = shown ? 'none' : '';
+            nameBtn.textContent = shown ? '✏️ Renombrar unidad' : '✕ Ocultar';
+            return;
+          }
+          // Botones de atributo (+1/-1) y subir de nivel
           const btn = e.target.closest('.vet-btn, .vet-tier-btn');
           if (!btn) return;
           const card = btn.closest('.veteran-card');
@@ -1389,6 +1421,12 @@
     const banterTouch = () => { if (HF.banter) HF.banter.resetIdle(g); };
     el.addEventListener('pointerdown', banterTouch);
     el.addEventListener('wheel', banterTouch, { passive: true });
+    // Clic en el tablero: borra las burbujas de tutorial persistentes
+    // y avanza al siguiente paso del tutorial (un clic = un paso).
+    el.addEventListener('click', () => {
+      if (typeof HF.clearTutorialBubbles === 'function') HF.clearTutorialBubbles();
+      if (typeof HF._tutorialForceAdvance === 'function') HF._tutorialForceAdvance();
+    });
 
     // ----- ficha emergente (hover/tap) de edificios y unidades -----
     const tip = q('#tip');
@@ -1703,6 +1741,19 @@
     function scoreboard() {
       const stats = g.f.map((f, idx) => Object.assign(HF.factionSummary(g, f), { idx }));
       const maxPower = Math.max(1, ...stats.map(s => s.power));
+      const f = g.f[P];
+      const trs = HF.tradeRoutes(g, f);
+      const trL = trs.filter(r => r.kind === 'land').length, trS = trs.filter(r => r.kind === 'sea').length;
+      const totalUpGold = HF.upkeepOf(g, f, 'upGold', null), totalUpFood = HF.upkeepOf(g, f, 'up', null);
+      const vis = (g.caravans || []).filter(c => {
+        if (!c || c.dead) return false;
+        const cell = g.cells[c.path[c.pos]];
+        if (!cell) return false;
+        if (c.owner === P) return true;
+        if (c.owner === -1) return g.fog === 'NONE' || (g.fogMap && g.fogMap[cell.i] >= 1);
+        return HF.visible(g, cell.i);
+      });
+      const lootable = vis.filter(c => c.owner !== P).length;
       const card = s => {
         const f = s.f, mine = s.idx === 0;
         const capTxt = !s.alive ? 'Eliminado' : !s.cap ? 'Sin capital' : s.threat ? 'En peligro' : 'Segura';
@@ -1737,6 +1788,15 @@
       };
       HF.modal(`<div class="score-top"><h3><img class="modal-ico" src="assets/ui/codex.webp" alt="" draggable="false"> Marcador · Turno ${g.turn}</h3><button id="scClose" aria-label="Cerrar">✕</button></div>
         <div class="dim small" style="margin:-4px 0 6px">🎯 ${goalText(g)}${g.online ? ` · 🌐 Asiento ${P + 1} (${g.online.host ? 'anfitrión' : 'invitado'})` : ''}</div>
+        <div class="score-summary" style="margin:8px 0;padding:8px;background:rgba(245,185,66,.08);border-radius:12px;border:1px solid var(--line)">
+          <div style="font-size:12px;color:var(--dim);margin-bottom:4px"><b>📊 Resumen facción ${HF.esc(f.name)}</b></div>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:12px">
+            <span>💰 Mantenimiento: −${totalUpGold} oro · −${totalUpFood} trigo/turno</span>
+            ${trL ? `<span>🛣 Rutas terrestres: ${trL}</span>` : ''}
+            ${trS ? `<span>⛵ Rutas marítimas: ${trS}</span>` : ''}
+            ${vis.length ? `<span>🐫 Convoyes: ${vis.length}${lootable ? ` · ⚔${lootable} saqueables` : ''}</span>` : ''}
+          </div>
+        </div>
         <div class="score-grid">${stats.map(card).join('')}</div>
         <div class="dim small" style="margin-top:6px">Toca una tarjeta para ver el desglose completo.</div>`, m => {
         m.querySelector('#scClose').onclick = HF.closeModal;
@@ -1760,7 +1820,7 @@
       <div class="grid3" style="grid-template-columns:1fr"><button id="r" class="pri">${HF.t('GAME_CONTINUE')}</button><button id="c">${HF.t('GAME_CENTER')}</button><button id="w">${HF.t('GAME_CODEX')}</button><button id="sm">🔗 Enlace del mapa</button><button id="rp">🎬 Compartir partida</button><button id="s">${HF.t('GAME_SAVE_EXIT')}</button><button id="a">${HF.t('GAME_ABANDON')}</button></div>`, m => {
       m.querySelector('#r').onclick = HF.closeModal;
       m.querySelector('#c').onclick = () => { board.fit(); HF.closeModal(); };
-      m.querySelector('#w').onclick = () => HF.codex();
+      m.querySelector('#w').onclick = () => { HF.closeModal(); HF.go('help'); };
       const sm = m.querySelector('#sm');
       if (sm) sm.onclick = () => { HF.closeModal(); HF.shareMapLink(g); };
       m.querySelector('#rp').onclick = () => { HF.closeModal(); if (HF.replays) HF.replays.share(g.replayId, g); };
@@ -2024,7 +2084,8 @@
     refresh();
     board.startView();
     // Prólogo cinematográfico: solo la primera vez (configurable en Ajustes).
-    if (HF.introCrawl) HF.introCrawl(g);
+    // Se omite en el tutorial de primer contacto (_tutorial).
+    if (!g._tutorial && HF.introCrawl) HF.introCrawl(g);
     if (g.turn === 1 && g.mode !== 'skirmish' || g.mode === 'daily') {
       const m = g.meta || {};
       HF.modal(`<h3>${HF.esc(m.name || 'Desafío')}</h3><p>${goalText(g)}</p>${m.par ? `<div class="dim small">★ en ≤ ${m.par} turnos · ★ ${HF.CHTXT[m.challenge]}</div>` : ''}<br><button class="pri" id="x" style="width:100%">¡Vamos!</button>`, mm => mm.querySelector('#x').onclick = HF.closeModal);

@@ -1564,23 +1564,31 @@
       const lh = 15, h = lines.length * lh + 10;
       const stack = bubbleStack[b.i] || 0;
       bubbleStack[b.i] = stack + 1;
-      const y = y0 - this._lift(c) - fs * 1.9 - stack * (h + 6);
-      const fill = isEnemy ? 'rgba(127,29,29,.95)'
+      const tutorialOffset = b.kind === 'tutorial' ? fs * 1.2 : 0;
+      const y = y0 - this._lift(c) - fs * 1.9 - tutorialOffset - stack * (h + 6);
+      const fill = b.kind === 'tutorial' ? 'rgba(127,29,29,.97)'
+        : isEnemy ? 'rgba(127,29,29,.95)'
         : isAlly ? 'rgba(30,41,59,.96)'
         : isInt ? 'rgba(58,46,16,.96)'
         : b.kind === 'bad' ? 'rgba(94,36,42,.94)'
         : b.kind === 'good' ? 'rgba(31,75,56,.94)' : 'rgba(22,34,54,.94)';
+      const stroke = b.kind === 'tutorial' ? '#b91c1c'
+        : isEnemy ? '#b91c1c' : isAlly ? '#3b82f6' : isInt ? '#f5b942' : 'rgba(244,239,234,.18)';
+      const lw = b.kind === 'tutorial' ? 2 : (isInt ? 1.5 : 1);
+      const txtColor = b.kind === 'tutorial' ? '#ffe5e5' : (isInt ? '#f5d67a' : INK);
       ctx.save();
-      ctx.globalAlpha = Math.min(1, Math.max(0, b.life / .45));
+      // Las burbujas de tutorial no se desvanecen (persistentes hasta clic).
+      const alpha = b.kind === 'tutorial' ? 1 : Math.min(1, Math.max(0, b.life / (b.lifeMax || 3)));
+      ctx.globalAlpha = alpha;
       ctx.translate(x, y); ctx.scale(pop, pop);
       ctx.shadowColor = 'rgba(10,15,29,.45)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 3;
       this._roundRect(ctx, -tw / 2, -h, tw, h, 9); ctx.fillStyle = fill; ctx.fill();
       ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0;
-      ctx.strokeStyle = isEnemy ? '#b91c1c' : isAlly ? '#3b82f6' : isInt ? '#f5b942' : 'rgba(244,239,234,.18)';
-      ctx.lineWidth = isInt ? 1.5 : 1; ctx.stroke();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lw; ctx.stroke();
       ctx.beginPath(); ctx.moveTo(-5, 0); ctx.lineTo(5, 0); ctx.lineTo(0, 8); ctx.closePath();
       ctx.fillStyle = fill; ctx.fill();
-      ctx.fillStyle = isInt ? '#f5d67a' : INK;
+      ctx.fillStyle = txtColor;
       lines.forEach((l, k) => ctx.fillText(l, 0, -h + 7 + lh / 2 + k * lh));
       ctx.restore();
     }

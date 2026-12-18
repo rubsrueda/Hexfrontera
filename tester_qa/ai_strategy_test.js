@@ -13,6 +13,7 @@
  *   6. Plan anfibio: no invade su propia masa de tierra y elige playa.
  *   7. Diplomacia: firma tratados sin romper el turno ni el cierre de ronda.
  *   8. Simulación larga en varios biomas sin excepciones ni fallos internos.
+ *   9. Fase 3: perfil espacial, objetivos dinámicos y firmas con mapa.
  */
 
 const fs = require('fs');
@@ -29,7 +30,8 @@ vm.createContext(sandbox);
 
 const JS = path.join(__dirname, '..', 'js');
 const FILES = ['util.js', 'config.js', 'data.js', 'names.js', 'mapgen.js',
-  'engine.js', 'diplomacy.js', 'diplomacy_ai.js', 'ai.js', 'progress.js'];
+  'engine.js', 'diplomacy.js', 'diplomacy_ai.js', 'ai.js', 'progress.js',
+  'ai-learning.js'];
 for (const f of FILES) vm.runInContext(fs.readFileSync(path.join(JS, f), 'utf8'), sandbox, { filename: f });
 
 const HF = sandbox.HF;
@@ -159,6 +161,35 @@ console.log('--- 5. Construcción ---');
   for (let t = 0; t < 8; t++) HF.endTurn(g, HF.aiPlay);
   ok(count() > before, 'la IA construye/mejora con recursos (' + before + ' → ' + count() + ')');
   ok((HF.provinces(g, g.f[1]) || []).length >= 1, 'mantiene al menos una provincia abastecida');
+}
+
+// =====================================================================
+// 5b. Perfil espacial y objetivos dinámicos (Fase 3)
+// =====================================================================
+console.log('--- 5b. Perfil de mapa y tamaño de ejército ---');
+{
+  const small = makeGame({ size: 'small', seed: 501, biome: 'forest' });
+  const large = makeGame({ size: 'large', seed: 502, biome: 'plains', n: 4 });
+  const arch = makeGame({ size: 'small', seed: 503, biome: 'archipelago' });
+  const pS = HF.aiMapProfile(small, 1);
+  const pL = HF.aiMapProfile(large, 1);
+  const pA = HF.aiMapProfile(arch, 1);
+  ok(pS && pL && pA && pS.ok && pL.ok && pA.ok, 'los perfiles de mapa se calculan para los tres mapas');
+  ok(pL.sizeBucket > pS.sizeBucket, 'el mapa grande se clasifica con tamaño mayor');
+  ok(pA.waterBucket > pS.waterBucket, 'el archipiélago se clasifica con más agua');
+  ok(pA.connectivity < pS.connectivity, 'el archipiélago tiene menor conectividad desde la capital');
+  ok(HF.aiCoarseSig(large, large.f[1]).indexOf(pL.tag) > 0, 'la firma gruesa lleva el perfil del mapa');
+  ok(HF.aiPhaseSig(large, 1).indexOf(pL.tag) > 0, 'la fase lleva el perfil del mapa');
+  const aS = HF.aiAnalysis(small, 1);
+  const aL = HF.aiAnalysis(large, 1);
+  const aA = HF.aiAnalysis(arch, 1);
+  ok(aS && aL && aA, 'el análisis expone el perfil y los objetivos');
+  ok(aL.armyTarget > aS.armyTarget, 'objetivo de ejército mayor en mapa grande (' +
+    aS.armyTarget + ' vs ' + aL.armyTarget + ')');
+  ok(aL.territoryTarget > aS.territoryTarget, 'objetivo territorial mayor en mapa grande (' +
+    aS.territoryTarget + ' vs ' + aL.territoryTarget + ')');
+  ok(aA.armyTarget <= aL.armyTarget, 'archipiélago con objetivo de ejército contenido');
+  ok(aL.expandBias >= 0.8 && aL.expandBias <= 1.2, 'sesgo de expansión acotado (' + aL.expandBias.toFixed(2) + ')');
 }
 
 // =====================================================================
