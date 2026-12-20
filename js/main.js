@@ -23,7 +23,7 @@
     // se considera "salto/salida" del tutorial: se marca como completado
     // para no repetirlo y se envía telemetría.
     if (HF.store.get('session_first_contact')) {
-      HF.store.set('firstContactDone', true);
+      const s = HF.settings ? HF.settings() : {}; s.showIntroCrawl = false; HF.store.set('settings', s);
       HF.store.del('session_first_contact');
       HF.telemetry.reportEvent('cerro_o_salto_intro');
     }
@@ -127,15 +127,12 @@
     // Telemetría: jugador abrió la web
     HF.telemetry.reportEvent('abrio_la_web');
 
-    // La intro/lore ya NO es un paso obligatorio al arrancar.
-    // Se abre solo desde Ayuda/Reglas ("Ver guía") o si el jugador la pide.
-    // Primer contacto: si es primera vez, tutorial guiado SIEMPRE primero
-    // (antes de reanudar cualquier partida guardada), para que todo jugador
-    // nuevo lo vea obligatoriamente al entrar.
-    const firstDone = HF.store.get('firstContactDone', false);
-    const inTutorial = HF.store.get('session_first_contact', false);
-    console.log('[boot] firstDone=', firstDone, '| session_first_contact=', inTutorial, '| savegame_active=', !!HF.store.get('savegame_active', null));
-    if (!firstDone) {
+    // Primer contacto: si es primera vez y showIntroCrawl está en SI,
+    // tutorial guiado SIEMPRE primero (antes de reanudar cualquier partida guardada).
+    const settings = HF.settings ? HF.settings() : {};
+    const introEnabled = settings.showIntroCrawl !== false;  // default true
+    console.log('[boot] introEnabled=', introEnabled, '| savegame_active=', !!HF.store.get('savegame_active', null));
+    if (introEnabled) {
       dropBootSplash();
       console.log('[boot] iniciando primer contacto (tutorial)');
       HF.firstContact();

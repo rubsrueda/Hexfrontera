@@ -154,8 +154,8 @@
   // Botón "Saltar tutorial" en la parte superior, más pequeño.
   // No hay modales invasivos. Se puede saltar en cualquier momento.
   HF.firstContact = function () {
-    const firstDone = HF.store.get('firstContactDone', false);
-    if (firstDone) { HF.go('hub'); return; }
+    const settings = HF.settings ? HF.settings() : {};
+    if (settings.showIntroCrawl === false) { HF.go('hub'); return; }
     HF.store.set('session_first_contact', true);
 
     const spec = {
@@ -245,7 +245,9 @@
       clearGuidance();
       const ui = document.getElementById('hf-tutorial-ui');
       if (ui) ui.remove();
-      HF.store.set('firstContactDone', true);
+      const s = HF.settings ? HF.settings() : {};
+      s.showIntroCrawl = false;
+      HF.store.set('settings', s);
       HF.store.del('session_first_contact');
       HF.telemetry.reportEvent('cerro_o_salto_intro');
       HF.go('hub');
@@ -570,7 +572,9 @@
         clearGuidance();
         const ui = document.getElementById('hf-tutorial-ui');
         if (ui) ui.remove();
-        HF.store.set('firstContactDone', true);
+        const s = HF.settings ? HF.settings() : {};
+        s.showIntroCrawl = false;
+        HF.store.set('settings', s);
         HF.store.del('session_first_contact');
         HF.telemetry.reportEvent('partida_terminada', {
           seed: spec.seed,
