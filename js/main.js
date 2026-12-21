@@ -128,7 +128,7 @@
     HF.telemetry.reportEvent('abrio_la_web');
 
     // Primer contacto: si es primera vez y showIntroCrawl está en SI,
-    // tutorial guiado SIEMPRE primero (antes de reanudar cualquier partida guardada).
+    // tutorial guiado SIEMPRE primero.
     const settings = HF.settings ? HF.settings() : {};
     const introEnabled = settings.showIntroCrawl !== false;  // default true
     console.log('[boot] introEnabled=', introEnabled, '| savegame_active=', !!HF.store.get('savegame_active', null));
