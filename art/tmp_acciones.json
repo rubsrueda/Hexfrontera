@@ -1,0 +1,10 @@
+[
+  {"codigo":"crear_burbuja","tipo":"ui","nombre_legible":"Mostrar burbuja","descripcion":"Muestra el mensaje de sugerencia","parametros_requeridos":{},"activa":true},
+  {"codigo":"resaltar_casilla","tipo":"ui","nombre_legible":"Resaltar casilla","descripcion":"Resalta una o varias casillas","parametros_requeridos":{},"activa":true},
+  {"codigo":"mostrar_animacion","tipo":"ui","nombre_legible":"Mostrar animación","descripcion":"Anima la relación origen → destino","parametros_requeridos":{},"activa":true},
+  {"codigo":"ocultar_burbuja","tipo":"ui","nombre_legible":"Ocultar burbuja","descripcion":"Cierra burbujas previas cuando cambia el estado","parametros_requeridos":{},"activa":true},
+  {"codigo":"limpiar_resaltados","tipo":"ui","nombre_legible":"Limpiar resaltados","descripcion":"Limpia resaltados anteriores antes de pintar los nuevos","parametros_requeridos":{},"activa":true},
+  {"codigo":"crear_ciudad","tipo":"mutacion","nombre_legible":"Crear ciudad","descripcion":"Crea una ciudad por evento/script","parametros_requeridos":{},"activa":false},
+  {"codigo":"crear_unidad","tipo":"mutacion","nombre_legible":"Crear unidad","descripcion":"Genera una unidad (ej. espía o refuerzo)","parametros_requeridos":{},"activa":false},
+  {"codigo":"crear_barco","tipo":"mutacion","nombre_legible":"Crear barco","descripcion":"Genera unidad naval en puerto","parametros_requeridos":{},"activa":false}
+]
