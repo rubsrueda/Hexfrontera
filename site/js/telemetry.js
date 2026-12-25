@@ -329,7 +329,31 @@
     }, null, 2),
     // Ganchos para el arranque (main.js los vuelve a llamar: son idempotentes).
     handle,
-    dump: () => { const ev = normalize({ message: 'Volcado manual' }); return storeDump(ev); }
+    dump: () => { const ev = normalize({ message: 'Volcado manual' }); return storeDump(ev); },
+    // Telemetría mínima de eventos de primer contacto (sin bloquear la UI).
+    reportEvent: function (kind, data) {
+      if (!HF.cloud || !HF.cloud.request) return;
+      const ev = {
+        v: 1,
+        app: APP,
+        kind: kind,
+        at: new Date().toISOString(),
+        ts: now(),
+        seed: data && data.seed != null ? data.seed : null,
+        turn_end: data && data.turn != null ? data.turn : null,
+        result: data && data.result ? String(data.result) : null,
+        session_id: HF.store.get('session_id') || 'anon',
+        url: (G.location && G.location.href) || null,
+        ua: (G.navigator && G.navigator.userAgent) || null
+      };
+      try {
+        HF.cloud.request('/hf_first_contact_events', {
+          method: 'POST',
+          body: ev,
+          headers: { Prefer: 'return=minimal' }
+        }).catch(function () { });
+      } catch (e) { /* telemetría nunca rompe el juego */ }
+    }
   };
   HF.telemetry.installed = true;
 

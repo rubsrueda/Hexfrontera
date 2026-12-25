@@ -19,6 +19,14 @@
   // Hub: menú principal (y red en segundo plano, sin bloquear).
   let entrySurveyAsked = false;
   const openHub = () => {
+    // Si el jugador estaba en la sesión de primer contacto y sale al hub,
+    // se considera "salto/salida" del tutorial: se marca como completado
+    // para no repetirlo y se envía telemetría.
+    if (HF.store.get('session_first_contact')) {
+      HF.store.set('firstContactDone', true);
+      HF.store.del('session_first_contact');
+      HF.telemetry.reportEvent('cerro_o_salto_intro');
+    }
     HF.go('hub');
     dropBootSplash();
     G.setTimeout(() => { try { HF.cloud.initIdentity(); HF.cloud.flushQueue(); } catch (e) { } }, 0);
@@ -44,6 +52,7 @@
     
     HF.store.recover('savegame_active');
     HF.store.recover('tribe_profile');
+    if (!HF.store.get('session_id')) HF.store.set('session_id', 'sess_' + Math.random().toString(36).slice(2));
 
     // AuthManager: conserva la identidad persistida y valida en segundo plano.
     // No bloquea el arranque ni crea una cuenta nueva si ya hay una.
@@ -115,6 +124,24 @@
       return;
     }
 
+    // Telemetría: jugador abrió la web
+    HF.telemetry.reportEvent('abrio_la_web');
+
+    // La intro/lore ya NO es un paso obligatorio al arrancar.
+    // Se abre solo desde Ayuda/Reglas ("Ver guía") o si el jugador la pide.
+    // Primer contacto: si es primera vez, tutorial guiado SIEMPRE primero
+    // (antes de reanudar cualquier partida guardada), para que todo jugador
+    // nuevo lo vea obligatoriamente al entrar.
+    const firstDone = HF.store.get('firstContactDone', false);
+    const inTutorial = HF.store.get('session_first_contact', false);
+    console.log('[boot] firstDone=', firstDone, '| session_first_contact=', inTutorial, '| savegame_active=', !!HF.store.get('savegame_active', null));
+    if (!firstDone) {
+      dropBootSplash();
+      console.log('[boot] iniciando primer contacto (tutorial)');
+      HF.firstContact();
+      return;
+    }
+
     // Reanudación tras F5 / reapertura: solo si el jugador estaba DENTRO de
     // una partida (session_in_game) y hay un guardado válido. Salir al Hub
     // borra la marca, así que el menú no se secuestra.
@@ -133,31 +160,7 @@
         HF.toast(HF.lang() === 'en' ? 'Could not resume the game.' : 'No se pudo reanudar la partida.');
       }
     }
-
-    // Pantalla de introducción (especificacion_pantalla_lore.md):
-    // se muestra ANTES del menú principal y sólo si el jugador no la desactivó.
-    // Escape: abrir con ?nolore=1 la salta sin tocar los ajustes.
-    const settings = HF.settings();
-    const skipLore = /[?&]nolore=1/.test(String(location.search || ''));
-    const wantLore = !skipLore && settings.showLoreIntro !== false;
-
-    if (!wantLore) { openHub(); return; }
-
-    if (!HF.LoreScreen) {
-      // Diagnóstico explícito: si falta el script, el fallo no pasa inadvertido.
-      console.error('[lore] HF.LoreScreen no está cargado: revisa js/ui/components/lore-screen/*.js en index.html');
-      openHub();
-      return;
-    }
-
-    HF.LoreScreen.onComplete(() => { openHub(); });
-    try {
-      HF.LoreScreen.show('imperio');
-      dropBootSplash();
-    } catch (e) {
-      console.error('[lore] no se pudo abrir la introducción:', e);
-      openHub();
-    }
+    openHub();
   };
 
   const ready = HF.platform && HF.platform.ready;

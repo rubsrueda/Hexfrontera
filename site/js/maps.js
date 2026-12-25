@@ -128,7 +128,7 @@
       <div class="dim small" style="margin-top:6px">${tr('Código del mapa', 'Map code')}</div>
       <textarea readonly id="msCode" style="min-height:64px">${esc(code)}</textarea>
       <div class="row">
-        ${url ? `<button id="msCopy" class="pri grow">${tr('Copiar enlace', 'Copy link')}</button>` : ''}
+        ${url ? `<button id="msCopy" class="sec-pri grow">${tr('Copiar enlace', 'Copy link')}</button>` : ''}
         <button id="msCopyCode" class="${url ? '' : 'pri grow'}">${tr('Copiar código', 'Copy code')}</button>
         <button id="msClose">${tr('Cerrar', 'Close')}</button>
       </div>`, m => {
@@ -192,7 +192,7 @@
       <input id="pubName" maxlength="40" value="${esc(defName)}">
       <label>${tr('Autor', 'Author')}</label>
       <input id="pubAuthor" maxlength="24" value="${esc(HF.loadTribe().name || 'Anónimo')}"><br><br>
-      <div class="row"><button id="pubNo">${tr('Cancelar', 'Cancel')}</button><button id="pubGo" class="pri grow">${tr('Publicar', 'Publish')}</button></div>`, m => {
+      <div class="row"><button id="pubNo">${tr('Cancelar', 'Cancel')}</button><button id="pubGo" class="sec-pri grow">${tr('Publicar', 'Publish')}</button></div>`, m => {
       m.querySelector('#pubNo').onclick = HF.closeModal;
       m.querySelector('#pubGo').onclick = () => {
         const name = m.querySelector('#pubName').value.trim() || 'Mapa';
@@ -220,7 +220,7 @@
     if (entry.publishedId) return HF.mapShareModal({ id: entry.publishedId, name: entry.name });
     HF.modal(`<h3>🔗 ${tr('Compartir mapa', 'Share map')}</h3>
       <p class="dim small">${tr('El enlace comparte el mapa publicado en la comunidad. Este mapa aún no está publicado.', 'The link shares the map published to the community. This map is not published yet.')}</p>
-      <div class="row"><button id="shNo">${tr('Cancelar', 'Cancel')}</button><button id="shGo" class="pri grow">🌐 ${tr('Publicar y compartir', 'Publish and share')}</button></div>
+      <div class="row"><button id="shNo">${tr('Cancelar', 'Cancel')}</button><button id="shGo" class="sec-pri grow">🌐 ${tr('Publicar y compartir', 'Publish and share')}</button></div>
       <button id="shShort" style="width:100%;margin-top:8px">🔗 ${tr('Enlace corto de 5 letras (sin publicar)', 'Short 5-letter link (no publishing)')}</button>
       <p class="dim small" style="margin-top:4px">${tr('Un código corto guardado en la nube. Sirve para cualquier mapa editado, publicado o no.', 'A short code stored in the cloud. Works for any edited map, published or not.')}</p>`, m => {
       m.querySelector('#shNo').onclick = HF.closeModal;
@@ -262,7 +262,7 @@
         <div class="dim small">${esc(entry.name || tr('Mapa', 'Map'))} · ${tr('código', 'code')} <b>${esc(r.code)}</b></div>
         <textarea readonly id="slUrl" style="min-height:52px;margin-top:8px">${esc(url)}</textarea>
         <p class="dim small">${tr('Funciona sin publicar el mapa. El código se guarda en la nube y no expone tu cuenta.', 'Works without publishing. The code is stored in the cloud and does not expose your account.')}</p>
-        <div class="row"><button id="slCp" class="pri grow">${tr('Copiar enlace', 'Copy link')}</button><button id="slX">${tr('Cerrar', 'Close')}</button></div>`, m => {
+        <div class="row"><button id="slCp" class="sec-pri grow">${tr('Copiar enlace', 'Copy link')}</button><button id="slX">${tr('Cerrar', 'Close')}</button></div>`, m => {
         m.querySelector('#slX').onclick = HF.closeModal;
         m.querySelector('#slCp').onclick = () => {
           const done = () => HF.toast(tr('Enlace copiado', 'Link copied'), 2400);
@@ -288,7 +288,7 @@
     HF.modal(`<h3>🗺️ ${esc(name)}</h3>
       <div class="dim small">${data.author ? esc(data.author) + ' · ' : ''}R${data.R || '?'} · ${factions || '?'} ${tr('facciones', 'factions')}${data.votes ? ' · 👍 ' + data.votes : ''}</div>
       ${data.id ? `<div class="dim small" style="margin-top:4px">${tr('Publicado en la comunidad', 'Published to the community')}</div>` : ''}
-      <br><div class="row"><button class="pri grow" id="mlGo">▶ ${tr('Jugar', 'Play')}</button><button id="mlSave">📥 ${tr('Guardar', 'Save')}</button><button id="mlClose">${tr('Cerrar', 'Close')}</button></div>`, m => {
+      <br><div class="row"><button class="sec-pri grow" id="mlGo">▶ ${tr('Jugar', 'Play')}</button><button id="mlSave">📥 ${tr('Guardar', 'Save')}</button><button id="mlClose">${tr('Cerrar', 'Close')}</button></div>`, m => {
       m.querySelector('#mlGo').onclick = () => {
         const r = HF.importMap(data.code || '');
         if (r.error) { HF.sfx('error'); return HF.toast(r.error); }
@@ -352,7 +352,7 @@
     return bits.join(' · ');
   };
   const actionRow = (m, acts) => `<div class="row" style="margin-top:8px">${acts.map(a =>
-    `<button${a.pri ? ' class="pri grow"' : ''} data-act="${a.k}" data-key="${m.key}"${a.title ? ` title="${esc(a.title)}"` : ''}>${a.t}</button>`).join('')}</div>`;
+    `<button${a.pri ? ' class="sec-pri grow"' : ''} data-act="${a.k}" data-key="${m.key}"${a.title ? ` title="${esc(a.title)}"` : ''}>${a.t}</button>`).join('')}</div>`;
 
   HF.mapsCardHTML = function (m, opts) {
     opts = opts || {};
@@ -380,14 +380,14 @@
           { k: 'del', t: '🗑', title: tr('Eliminar', 'Delete') }
         ]);
     }
-    return `<div class="card${selected ? ' sel' : ''}" data-pick="${m.key}">${head}${sub}${acts || `<div class="dim small" style="margin-top:4px">${tr('Toca para ver sus acciones', 'Tap to see actions')}</div>`}</div>`;
+    return `<div class="sec-card${selected ? ' active' : ''}" data-pick="${m.key}">${head}${sub}${acts || `<div class="sec-dim" style="margin-top:4px">${tr('Toca para ver sus acciones', 'Tap to see actions')}</div>`}</div>`;
   };
   HF.mapsListHTML = function (items, opts) {
     opts = opts || {};
     if (!items || !items.length) {
       return opts.tab === 'community'
-        ? `<div class="card" style="text-align:center"><b>${tr('Sin mapas de la comunidad', 'No community maps')}</b><div class="dim small">${opts.offline ? tr('Modo sin conexión.', 'Offline mode.') : tr('Todavía no hay mapas publicados.', 'No maps published yet.')}</div></div>`
-        : `<div class="card" style="text-align:center"><b>${tr('Aún no tienes mapas', 'No maps yet')}</b><div class="dim small">${tr('Crea uno en el editor y guárdalo.', 'Create one in the editor and save it.')}</div><button class="pri" id="emptyNew" style="margin-top:8px">✚ ${tr('Abrir editor', 'Open editor')}</button></div>`;
+        ? `<div class="sec-card" style="text-align:center"><b>${tr('Sin mapas de la comunidad', 'No community maps')}</b><div class="sec-dim">${opts.offline ? tr('Modo sin conexión.', 'Offline mode.') : tr('Todavía no hay mapas publicados.', 'No maps published yet.')}</div></div>`
+        : `<div class="sec-card" style="text-align:center"><b>${tr('Aún no tienes mapas', 'No maps yet')}</b><div class="sec-dim">${tr('Crea uno en el editor y guárdalo.', 'Create one in the editor and save it.')}</div><button class="sec-pri" id="emptyNew" style="margin-top:8px">✚ ${tr('Abrir editor', 'Open editor')}</button></div>`;
     }
     return items.map(m => HF.mapsCardHTML(m, opts)).join('');
   };
@@ -449,23 +449,19 @@
       const tabHint = tab === 'mine'
         ? tr('Toca un mapa para jugar, editar o compartir.', 'Tap a map to play, edit or share.')
         : tr('Mapas publicados por la comunidad · toca uno para jugar, editar o compartir.', 'Maps published by the community · tap one to play, edit or share.');
-      el.innerHTML = `<div class="screen">
-        ${HF.header('🗺️ ' + tr('Mapas', 'Maps'))}
-        <div class="seg" id="mapTabs">
+      el.innerHTML = `<div class="screen screen-sec"><div class="sec-header"><button class="sec-back" data-back>◀</button><h1 class="sec-title">🗺️ ${tr('Mapas', 'Maps')}</h1><div style="width:44px"></div></div><div class="sec-wrap" id="mapList">
+        <div class="sec-seg" id="mapTabs">
           <button data-tab="mine" class="${tab === 'mine' ? 'sel' : ''}">${tr('Mis mapas', 'My maps')} · ${HF.myMaps().length}</button>
           <button data-tab="community" class="${tab === 'community' ? 'sel' : ''}">${tr('Comunidad', 'Community')}${community.length ? ' · ' + community.length : ''}</button>
         </div>
-        <div class="scroll" id="mapList">
-          ${loading ? `<div class="dim small" style="padding:8px 0">${tr('Cargando mapas de la comunidad…', 'Loading community maps…')}</div>` : ''}
-          ${!loading ? `<div class="dim small" style="margin:2px 0 6px">${tabHint}</div>` : ''}
-          ${!loading ? HF.mapsListHTML(items, { tab, sel, offline }) : ''}
-          ${tab === 'community' && !loading && !offline ? `<button id="reloadMaps" style="width:100%;margin-top:6px">🔄 ${tr('Actualizar', 'Refresh')}</button>` : ''}
-        </div>
-        <div class="drawer" style="padding-bottom:calc(var(--sab) + 6px)">
-          <button id="newMap" class="pri">✚ ${tr('Editor de mapas', 'Map editor')}</button>
-          <button id="manualCode">⌨️ ${tr('Tengo un código', 'I have a code')}</button>
-        </div>
-      </div>`;
+        <div class="sec-dim" style="margin:2px 0 6px">${tabHint}</div>
+        ${!loading ? HF.mapsListHTML(items, { tab, sel, offline }) : ''}
+        ${loading ? `<div class="sec-dim" style="padding:8px 0">${tr('Cargando mapas de la comunidad…', 'Loading community maps…')}</div>` : ''}
+        ${tab === 'community' && !loading && !offline ? `<button id="reloadMaps" class="sec-action" style="width:100%;margin-top:6px">🔄 ${tr('Actualizar', 'Refresh')}</button>` : ''}
+      </div>
+      <div class="sec-action" id="newMap" style="width:100%;margin-top:8px">✚ ${tr('Editor de mapas', 'Map editor')}</div>
+      <div class="sec-action" id="manualCode" style="width:100%;margin-top:6px">⌨️ ${tr('Tengo un código', 'I have a code')}</div>
+    </div>`;
       HF.wireBack(el);
       const on = (id, fn) => { const b = el.querySelector('#' + id); if (b) b.onclick = fn; };
       el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {

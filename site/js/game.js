@@ -99,7 +99,7 @@
       }
     });
     const st = { sel: -1, opts: new Map(), pending: null, drawer: null, busy: false, focus: -1, evPtr: g.events.length, bubbles: [] };
-    cur = { g, st };
+    cur = { g, st, playerSeat: () => P, objectiveText: () => goalText(g) };
     // Contrato para la telemetría (js/telemetry.js): si el runtime revienta,
     // el interceptor llama a serialize() para volcar una copia de emergencia.
     G.gameEngine = {
@@ -190,25 +190,7 @@
       q('#res').innerHTML = (prov != null ? '<span>📍</span>' : '') +
         `<span class="res-clickable" data-res="gold" title="Ingreso bruto +${pv.inc.gold} · mantenimiento −${pv.upkeepGold}${loan ? ` · préstamo −${loan}` : ''}${detail ? ` · ${detail}` : ''} · TOTAL facción: mantenimiento −${totalUpGold} (click para ver detalle)">${resIco('gold')}${sk.gold}<i class="pos">+${pv.inc.gold}</i><small class="upk" id="upkGold">−${upGold}</small></span>` +
         `<span class="res-clickable" data-res="food" title="Ingreso bruto +${pv.inc.food} · mantenimiento −${pv.upkeep}${detail ? ` · ${detail}` : ''} · TOTAL facción: mantenimiento −${totalUpFood} (click para ver detalle)">${resIco('food')}${sk.food}<i class="pos">+${pv.inc.food}</i><small class="upk" id="upkFood">−${upFood}</small></span>` +
-        `<span class="res-clickable" data-res="wood" title="Madera disponible · ingreso +${pv.inc.wood} (click para ver detalle)">${resIco('wood')}${sk.wood}${pv.inc.wood ? `<i class="pos">+${pv.inc.wood}</i>` : ''}</span>` +
-        `<span title="Mantenimiento total de la facción (todas las provincias)" style="opacity:.85">Σ${totalUpFood}</span>` +
-        `${trL ? `<span title="Rutas terrestres activas">🛣${trL}</span>` : ''}` +
-        `${trS ? `<span title="Rutas marítimas activas">⛵${trS}</span>` : ''}` +
-        (() => {
-          // Convoyes a la vista que se pueden saquear: el contador mantiene la
-          // guerra al comercio presente sin necesidad de buscarlos a mano.
-          const vis = (g.caravans || []).filter(c => {
-            if (!c || c.dead) return false;
-            const cell = g.cells[c.path[c.pos]];
-            if (!cell) return false;
-            if (c.owner === P) return true;
-            if (c.owner === -1) return g.fog === 'NONE' || (g.fogMap && g.fogMap[cell.i] >= 1);
-            return HF.visible(g, cell.i);
-          });
-          const lootable = vis.filter(c => c.owner !== P).length;
-          if (!vis.length) return '';
-          return `<span id="hudCars" class="res-clickable" title="${vis.length} convoyes a la vista · ${lootable} saqueables. Pulsa para verlos">🐫${vis.length}${lootable ? `<i class="pos">⚔${lootable}</i>` : ''}</span>`;
-        })();
+        `<span class="res-clickable" data-res="wood" title="Madera disponible · ingreso +${pv.inc.wood} (click para ver detalle)">${resIco('wood')}${sk.wood}${pv.inc.wood ? `<i class="pos">+${pv.inc.wood}</i>` : ''}</span>`;
       // Cuando el mantenimiento cambia de verdad (reclutar, fusionar, perder
       // una unidad, cambiar de provincia...) el chip parpadea en ámbar para que
       // el cambio no pase desapercibido en la barra superior.
@@ -291,18 +273,27 @@
       requestAnimationFrame(loop);
     }
     // El motor de banter empuja burbujas por aquí (no conoce el estado interno).
+    // Las burbujas de tipo 'tutorial' son persistentes (vida muy larga) hasta que
+    // el jugador hace clic en el tablero.
     HF.bubbleAt = (gg, i, txt, kind, life) => {
       if (!cur || cur.g !== gg || gg.over) return;
-      st.bubbles.push({ i, txt, kind: kind || 'ally', life: life || 3, born: performance.now() });
-      if (st.bubbles.length > 12) st.bubbles.shift();
+      const l = kind === 'tutorial' ? (life || 999) : (life || 3);
+      st.bubbles.push({ i, txt, kind: kind || 'ally', life: l, lifeMax: l, born: performance.now() });
+      if (kind !== 'tutorial' && st.bubbles.length > 12) st.bubbles.shift();
       startBubbles();
+    };
+
+    // Borra todas las burbujas de tutorial (se llama al hacer clic en el tablero).
+    HF.clearTutorialBubbles = () => {
+      if (!st) return;
+      st.bubbles = st.bubbles.filter(b => b.kind !== 'tutorial');
     };
 
     function pumpEvents() {
       for (; st.evPtr < g.events.length; st.evPtr++) {
         const e = g.events[st.evPtr];
         if (e.i == null || !HF.visible(g, e.i)) { if (e.i == null) HF.toast(e.txt, 2800); continue; }
-        st.bubbles.push({ i: e.i, txt: e.txt, kind: e.kind, life: 3, born: performance.now() });
+        st.bubbles.push({ i: e.i, txt: e.txt, kind: e.kind, life: 3, lifeMax: 3, born: performance.now() });
       }
       startBubbles();
     }
@@ -313,14 +304,22 @@
       let t = `${HF.TNAME[c.t]}${c.b ? ' · ' + HF.BICON[c.b] + (c.city || HF.BNAME[c.b]) : ''}${c.res ? ' · ' + ['', 'Oro', 'Trigo', 'Madera'][c.res] : ''}`;
       if (c.br) t += ' · 🌉 puente';
       t += c.o >= 0 ? ` · ${HF.crestHTML(g.f[c.o].crest, 16)} ${HF.esc(g.f[c.o].name)}${(c.sup && c.iso !== g.turn) ? '' : ' · AISLADO'}` : ' · Neutral';
-      if (c.u && (c.u.owner === P || HF.visible(g, i))) t += ` · ${HF.UNITS[c.u.type].icon}${HF.UNITS[c.u.type].name} N${c.u.tier}`;
+      if (c.u && (c.u.owner === P || HF.visible(g, i))) {
+        const uname = c.u.name || HF.UNITS[c.u.type]?.name || c.u.type;
+        const st = HF.unitStats(g, c.u.type, c.u.tier, c.u.owner);
+        const v = c.u.vet || { atk: 0, def: 0, mv: 0 };
+        const effAtk = (st.atk || 0) + (v.atk || 0);
+        const effDef = (st.def || 0) + (v.def || 0);
+        const effMv  = (st.move || 0) + (v.mv || 0);
+        t += ` · ${HF.UNITS[c.u.type]?.icon || ''}${uname} N${c.u.tier} ⚔️${effAtk} 🛡️${effDef} 🥾${effMv}`;
+      }
       if (c.u && c.u.owner === P) t += ` · 👣${c.u.mv > 0 ? '✔' : '✖'} ⚔${c.u.at > 0 ? '✔' : '✖'}`;
       if (c.u && c.u.owner === P && HF.unitRange) t += ` · alcance ${HF.unitRange(g, c.u, c)}`;
       if (c.u && c.u.owner === P && c.u.type === 'ENG' && HF.CFG.engineer) {
         t += ` · 🎒 ${HF.t('SUPPLY_CARGO')} ${c.u.supply | 0}/${HF.CFG.engineer.supplyTurns}`;
       }
       if (c.u && c.u.owner === P) { const D = HF.UNITS[c.u.type], k = Math.min(c.u.tier, D.up.length) - 1; t += ` · paga ${costIcon('gold')}${D.upGold[k]} ${costIcon('food')}${D.up[k]}`; }
-      if (c.u && c.u.cargo && (c.u.owner === P || HF.visible(g, i))) { const k = c.u.cargo; t += ` · ⚓ lleva ${HF.UNITS[k.type].icon}${HF.UNITS[k.type].name} N${k.tier}${c.u.owner === P ? ' 👣' + (k.mv > 0 ? '✔' : '✖') : ''}`; }
+      if (c.u && c.u.cargo && (c.u.owner === P || HF.visible(g, i))) { const k = c.u.cargo; const cname = k.name || HF.UNITS[k.type]?.name || k.type; t += ` · ⚓ lleva ${HF.UNITS[k.type]?.icon || ''}${cname} N${k.tier}${c.u.owner === P ? ' 👣' + (k.mv > 0 ? '✔' : '✖') : ''}`; }
       if (c.wonder) t += ` · 🏛 Pirámide${c.o >= 0 ? ' ' + (g.f[c.o].wonderTurns || 0) + '/' + HF.CFG.doctrine.wonderStandTurns : ''}`;
       if (c.burn > 0) t += ` · 🕳 cenizas ${c.burn}`;
       if (c.fire > 0) t += ` · 🔥 arde ${c.fire}`;
@@ -359,12 +358,14 @@
       const canBridge = !!(myEng && !c.br && !c.b && E && E.bridge.terrains.indexOf(c.t) >= 0 &&
         (c.o === P || c.o === -1) && c.u.at > 0);
       const canUnbridge = !!(myEng && c.br && c.u.at > 0);
+      const myUnit = !!(c && c.u && c.u.owner === P && g.cur === P && !g.over);
       q('#info').innerHTML = describe(i) + (extra || '') +
         (bd && bd.parts.length ? `<div class="defbreak">🛡 <b>${bd.total}</b> · ${HF.esc(bd.detail)}</div>` : '') +
         (canBank ? ` <button class="loanbtn" id="bankBtn" title="Banca de la capital">🏦 Banca</button>` : '') +
         (canCargo ? ` <button class="loanbtn" id="cargoBtn">⛵ Enviar carga</button>` : '') +
         (canBridge ? ` <button class="loanbtn" id="bridgeBtn">🌉 ${HF.t('BRIDGE_BUILD')}</button>` : '') +
-        (canUnbridge ? ` <button class="loanbtn" id="unbridgeBtn">💥 ${HF.t('BRIDGE_DEMOLISH')}</button>` : '');
+        (canUnbridge ? ` <button class="loanbtn" id="unbridgeBtn">💥 ${HF.t('BRIDGE_DEMOLISH')}</button>` : '') +
+        (myUnit ? ` <button class="loanbtn" id="delUnitBtn" style="background:#7f1d1d;color:#fff;border-color:#991b1b">🗑️ Eliminar unidad</button>` : '');
       const cb = q('#info #cargoBtn');
       if (cb) cb.onclick = e => { e.stopPropagation(); cargoModal(i); };
       const bb = q('#info #bankBtn');
@@ -373,6 +374,32 @@
       if (brb) brb.onclick = e => { e.stopPropagation(); act(i, i, 'bridge'); };
       const ub = q('#info #unbridgeBtn');
       if (ub) ub.onclick = e => { e.stopPropagation(); act(i, i, 'unbridge'); };
+      const db = q('#info #delUnitBtn');
+      if (db) db.onclick = e => { e.stopPropagation(); deleteUnit(i); };
+    }
+
+    function deleteUnit(ci) {
+      const f = g.f[P], c = g.cells[ci];
+      if (!c || !c.u || c.u.owner !== P || g.over || g.online) return;
+      const u = c.u;
+      // Snap para poder deshacer
+      if (f.human && !g.noReplay) HF.snap(g);
+      // Si lleva cargo, soltar la unidad transportada (se queda en la casilla)
+      if (u.cargo) {
+        const cargo = u.cargo;
+        c.u = null;
+        // El barco desaparece, el carga queda en la misma casilla
+        g.cells[ci].u = cargo;
+        cargo.mv = 0;
+        // Ajustar owner si es necesario (el carga era del mismo dueño)
+      } else {
+        c.u = null;
+      }
+      HF.sfx('click');
+      HF.toast('Unidad eliminada');
+      clearSel();
+      renderInfo(ci);
+      refresh();
     }
 
     // Banca de la capital: intercambio de los 3 recursos + empréstito.
@@ -387,48 +414,153 @@
         <div class="small">Producción: 💰${inc.gold} · 🌾${inc.food} · 🪵${inc.wood} por turno</div>
         <div class="card" style="margin:10px 0">
           <div class="row"><b class="grow">Cambiar recursos</b></div>
-          <div class="small" style="margin-top:6px">Recibir:
-            <select id="bankTarget">
-              <option value="food">🌾 Comida</option>
-              <option value="wood">🪵 Madera</option>
-              <option value="gold">💰 Oro</option>
-            </select>
+          <div style="display:flex;gap:8px;margin:8px 0">
+            <div style="flex:1;display:flex;flex-direction:column;gap:4px">
+              <div style="font-size:0.75em;color:#888">Entrego</div>
+              <div style="display:flex;gap:4px">
+                <button type="button" class="bank-give" data-res="gold" style="flex:1;padding:8px;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">💰 Oro</button>
+                <button type="button" class="bank-give" data-res="food" style="flex:1;padding:8px;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">🌾 Comida</button>
+                <button type="button" class="bank-give" data-res="wood" style="flex:1;padding:8px;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">🪵 Madera</button>
+              </div>
+            </div>
+            <div style="flex:1;display:flex;flex-direction:column;gap:4px">
+              <div style="font-size:0.75em;color:#888">Recibo</div>
+              <div style="display:flex;gap:4px">
+                <button type="button" class="bank-get" data-res="food" style="flex:1;padding:8px;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">🌾 Comida</button>
+                <button type="button" class="bank-get" data-res="wood" style="flex:1;padding:8px;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">🪵 Madera</button>
+                <button type="button" class="bank-get" data-res="gold" style="flex:1;padding:8px;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">💰 Oro</button>
+              </div>
+            </div>
           </div>
           <div class="small" style="margin-top:6px">Cantidad: <input id="bankQty" type="number" min="1" step="1" value="50" style="width:90px"></div>
           <div id="bankQuote" class="small" style="margin-top:6px"></div>
           <div id="bankHave" class="small">Tesorería de la capital: 💰${st.gold} · 🌾${st.food} · 🪵${st.wood}</div>
-          <button id="bankOk" class="pri" style="width:100%;margin-top:8px">Cambiar</button>
+          <button id="bankOk" class="pri" style="width:100%;margin-top:8px" disabled>Cambiar</button>
         </div>
         ${canLoan ? `<button id="bankLoan" class="loanbtn" style="width:100%">${costIcon('gold')} Solicitar empréstito</button>` : `<div class="dim small">Préstamo activo: ${f.loan.turns} turnos · ${f.loan.perTurn}/turno</div>`}
         <br><button id="bankClose" class="big" style="width:100%">Cerrar</button>`, m => {
-        const sel = m.querySelector('#bankTarget');
+        let giveRes = null, getRes = null;
         const inp = m.querySelector('#bankQty');
         const quote = m.querySelector('#bankQuote');
         const ok = m.querySelector('#bankOk');
         const RN = { gold: 'oro', food: 'comida', wood: 'madera' };
+        const ICON = { gold: '💰', food: '🌾', wood: '🪵' };
         const fmt = n => String(Math.round(n * 1000) / 1000);
+        const setSel = (cls, res, active) => {
+          m.querySelectorAll(`.${cls}`).forEach(b => {
+            const isActive = b.dataset.res === res;
+            b.style.borderColor = isActive && active ? '#fbbf24' : '#444';
+            b.style.background = isActive && active ? '#3a3a6e' : '#24243e';
+          });
+        };
         const paint = () => {
-          const target = sel.value;
-          const qty = Math.max(1, Math.floor(+inp.value || 0));
-          const q = HF.bankQuote(g, f, target);
-          if (!q) {
-            quote.innerHTML = 'No produces ese recurso: no se puede comprar.';
+          if (!giveRes || !getRes || giveRes === getRes) {
+            quote.innerHTML = 'Selecciona un recurso para entregar y otro distinto para recibir.';
             ok.disabled = true;
             return;
           }
-          const exact = Math.round(q.rate * qty * 1000) / 1000, cost = Math.ceil(exact);
-          quote.innerHTML = `Fórmula: ${q.gold}/${q.prod} × ${q.fee} = ${fmt(q.rate)} oro por ${RN[target]} · ` +
-            `${qty} = ${fmt(exact)} oro (se cobran <b>${cost}</b>)`;
-          ok.disabled = (st.gold || 0) < cost;
+          const qty = Math.max(1, Math.floor(+inp.value || 0));
+          const qGive = giveRes === 'gold' ? null : HF.bankQuote(g, f, giveRes);
+          const qGet = getRes === 'gold' ? null : HF.bankQuote(g, f, getRes);
+
+          // Caso 1: Oro → Recurso
+          if (giveRes === 'gold') {
+            if (!qGet) {
+              quote.innerHTML = `No produces ${RN[getRes]}: no se puede comprar.`;
+              ok.disabled = true;
+              return;
+            }
+            const exact = Math.round(qGet.rate * qty * 1000) / 1000, cost = Math.ceil(exact);
+            quote.innerHTML = `${qty} ${ICON[getRes]}${RN[getRes]} = ${fmt(exact)} oro (se cobran <b>${cost}</b>)`;
+            ok.disabled = (st.gold || 0) < cost;
+            return;
+          }
+
+          // Caso 2: Recurso → Oro
+          if (getRes === 'gold') {
+            if (!qGive) {
+              quote.innerHTML = `No produces ${RN[giveRes]}: no se puede entregar.`;
+              ok.disabled = true;
+              return;
+            }
+            const oroObtenido = Math.floor(qty * qGive.rate);
+            const giveHave = st[giveRes] || 0;
+            quote.innerHTML = `${qty} ${ICON[giveRes]}${RN[giveRes]} → ${oroObtenido} ${ICON.gold}${RN.gold}`;
+            ok.disabled = giveHave < qty;
+            return;
+          }
+
+          // Caso 3: Recurso → Recurso (vía oro)
+          if (!qGive || !qGet) {
+            quote.innerHTML = 'No se puede realizar este intercambio.';
+            ok.disabled = true;
+            return;
+          }
+          const exactGet = Math.round(qGet.rate * qty * 1000) / 1000;
+          const oroNecesario = Math.ceil(exactGet);
+          const giveNeeded = Math.ceil(oroNecesario / qGive.rate);
+          const giveHave = st[giveRes] || 0;
+          quote.innerHTML = `${giveNeeded} ${ICON[giveRes]}${RN[giveRes]} → ${qty} ${ICON[getRes]}${RN[getRes]}`;
+          ok.disabled = giveHave < giveNeeded;
         };
-        sel.onchange = paint;
+        m.querySelectorAll('.bank-give').forEach(b => {
+          b.onclick = () => { giveRes = b.dataset.res; setSel('bank-give', giveRes, true); paint(); };
+        });
+        m.querySelectorAll('.bank-get').forEach(b => {
+          b.onclick = () => { getRes = b.dataset.res; setSel('bank-get', getRes, true); paint(); };
+        });
         inp.oninput = paint;
         paint();
         ok.onclick = () => {
-          const r = HF.bankExchange(g, ci, sel.value, Math.max(1, Math.floor(+inp.value || 0)));
-          if (!r.ok) { HF.sfx('error'); HF.toast(r.msg); return; }
+          const qty = Math.max(1, Math.floor(+inp.value || 0));
+          const comp = c.comp != null ? c.comp : 0;
+          const stock = f.stock && f.stock[comp];
+          if (!stock) { HF.sfx('error'); HF.toast('La capital no tiene tesorería conectada'); return; }
+
+          if (giveRes === 'gold') {
+            // Oro → recurso: usar bankExchange (ya hace syncTotals internamente)
+            const r = HF.bankExchange(g, ci, getRes, qty);
+            if (!r.ok) { HF.sfx('error'); HF.toast(r.msg); return; }
+            HF.toast(`Banca: +${r.qty} ${RN[r.target]} por ${r.cost} oro`);
+          } else {
+            // Recurso → oro (y posiblemente → otro recurso): vender giveRes por oro
+            const qGive = HF.bankQuote(g, f, giveRes);
+            const qGet = getRes === 'gold' ? null : HF.bankQuote(g, f, getRes);
+            if (!qGive) { HF.sfx('error'); HF.toast(`No produces ${RN[giveRes]}`); return; }
+
+            if (getRes === 'gold') {
+              // Recurso → Oro: vender qty de giveRes por oro
+              const oroObtenido = Math.floor(qty * qGive.rate);
+              if ((stock[giveRes] || 0) < qty) {
+                HF.sfx('error'); HF.toast(`No tienes suficiente ${RN[giveRes]}`); return;
+              }
+              stock[giveRes] -= qty;
+              stock.gold = (stock.gold || 0) + oroObtenido;
+              HF.syncTotals(f);
+              HF.toast(`Banca: ${qty} ${ICON[giveRes]}${RN[giveRes]} → ${oroObtenido} ${ICON.gold}${RN.gold}`);
+            } else {
+              // Recurso → Recurso: vender giveRes por oro, luego comprar getRes
+              if (!qGet) { HF.sfx('error'); HF.toast(`No produces ${RN[getRes]}`); return; }
+              const exactGet = Math.round(qGet.rate * qty * 1000) / 1000;
+              const oroNecesario = Math.ceil(exactGet);
+              const giveNeeded = Math.ceil(oroNecesario / qGive.rate);
+              if ((stock[giveRes] || 0) < giveNeeded) {
+                HF.sfx('error'); HF.toast(`No tienes suficiente ${RN[giveRes]}`); return;
+              }
+              const oroObtenido = Math.floor(giveNeeded * qGive.rate);
+              if (oroObtenido < oroNecesario) {
+                HF.sfx('error'); HF.toast('No se obtiene suficiente oro para la compra'); return;
+              }
+              stock[giveRes] -= giveNeeded;
+              stock.gold = (stock.gold || 0) + oroObtenido - oroNecesario;
+              stock[getRes] = (stock[getRes] || 0) + qty;
+              HF.syncTotals(f);
+              HF.toast(`Banca: ${giveNeeded} ${ICON[giveRes]}${RN[giveRes]} → ${qty} ${ICON[getRes]}${RN[getRes]}`);
+            }
+          }
+          // Asegurar que los totales globales se recalculen y el HUD se refresque
+          HF.syncTotals(f);
           HF.sfx('good');
-          HF.toast(`Banca: +${r.qty} ${RN[r.target]} por ${r.cost} oro`);
           HF.closeModal();
           refresh();
           renderInfo(ci);
@@ -464,26 +596,38 @@
         <label>Puerto de destino</label>
         <select id="ckDst">${dests.map(p => `<option value="${p.i}">${pn(p)}</option>`).join('')}</select>
         <label>Recurso</label>
-        <select id="ckRes">
-          <option value="gold">💰 Oro (${st.gold})</option>
-          <option value="food">🌾 Comida (${st.food})</option>
-          <option value="wood">🪵 Madera (${st.wood})</option>
-        </select>
+        <div style="display:flex;gap:6px;margin:6px 0">
+          <button type="button" class="ck-res" data-res="gold" style="flex:1;padding:8px;border:2px solid #fbbf24;background:#3a3a6e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">💰 Oro (${st.gold})</button>
+          <button type="button" class="ck-res" data-res="food" style="flex:1;padding:8px;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">🌾 Comida (${st.food})</button>
+          <button type="button" class="ck-res" data-res="wood" style="flex:1;padding:8px;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">🪵 Madera (${st.wood})</button>
+        </div>
         <label>Cantidad (máx. 50)</label>
         <input id="ckQty" type="number" min="1" max="50" value="50">
         <div class="row"><button id="ckGo" class="pri grow">Zarpar</button><button id="ckX">Cancelar</button></div>`, m => {
+        let ckResSel = 'gold';
+        m.querySelectorAll('.ck-res').forEach(b => {
+          b.onclick = function () {
+            m.querySelectorAll('.ck-res').forEach(x => {
+              x.style.borderColor = '#444';
+              x.style.background = '#24243e';
+            });
+            this.style.borderColor = '#fbbf24';
+            this.style.background = '#3a3a6e';
+            ckResSel = this.dataset.res;
+          };
+        });
         m.querySelector('#ckX').onclick = HF.closeModal;
         m.querySelector('#ckGo').onclick = () => {
           const dst = +m.querySelector('#ckDst').value;
           const room = g.online && HF.online.room && HF.online.room();
           if (Number(room && room.setup_json && room.setup_json.turns_version) === 5) {
             const action = { k: 'cargo', from: fromIdx, to: dst,
-              resource: m.querySelector('#ckRes').value, quantity: +m.querySelector('#ckQty').value };
+              resource: ckResSel, quantity: +m.querySelector('#ckQty').value };
             HF.closeModal();
             sendOnlineAction(action);
             return;
           }
-          const r = HF.sendCargo(g, fromIdx, dst, m.querySelector('#ckRes').value, +m.querySelector('#ckQty').value);
+          const r = HF.sendCargo(g, fromIdx, dst, ckResSel, +m.querySelector('#ckQty').value);
           HF.closeModal();
           if (!r.ok) { HF.sfx('error'); return HF.toast(r.msg); }
           if (HF.banter) HF.banter.noteDiscovery(g, 'cargoSent');
@@ -495,6 +639,9 @@
       });
     }
 
+    // Panel de gestión de veteranos: unidades con XP ≥ 75, tirada de D3,
+// opciones de trade-off (subir un atributo / bajar otro) y ascenso de nivel.
+// Abre al inicio de turno si hay veteranos elegibles.
     // Criterio de elegibilidad de veteranos: XP >= 75 (umbral configurable).
     // Con XP en [75, 100) solo "sale" si el dado de 3 caras da 3;
     // con XP >= 100 siempre sale.
@@ -511,9 +658,6 @@
       return out;
     };
 
-    // Panel de gestión de veteranos: unidades con XP ≥ 75, tirada de D3,
-    // opciones de trade-off (subir un atributo / bajar otro) y ascenso de nivel.
-    // Abre al inicio de turno si hay veteranos elegibles.
     function veteranModal(g, playerId, cellIds) {
       const P = playerId;
       const V = HF.CFG.veterancy || { veteranThreshold: 75, minStat: 1 };
@@ -529,71 +673,400 @@
         const defVal = (st.def || 0) + (u.vet.def || 0);
         const mvVal  = (st.move || 0) + (u.vet.mv || 0);
         const canPromote = u.tier < 4 && !(u.type === 'ENG' && HF.CFG.engineer && HF.CFG.engineer.singleTier);
-        rows.push({ ci, u, atkVal, defVal, mvVal, canPromote });
+        const unitName = u.name || HF.UNITS[u.type]?.name || u.type;
+        rows.push({ ci, u, atkVal, defVal, mvVal, canPromote, unitName });
       }
       if (!rows.length) return;
-      const attrLabel = { atk: 'Atq', def: 'Def', mv: 'Mov' };
-      const html = `<h3>⭐ Gestión de veteranos — Turno ${g.turn}</h3>
-        <div class="small" style="margin-bottom:8px">Unidades con XP ≥ ${V.veteranThreshold}. Sube un atributo +1 y baja otro −1, o asciende de nivel (XP → 0).</div>
-        ${rows.map(r => {
-          const u = r.u;
-          const canDown = {
-            atk: r.atkVal > V.minStat,
-            def: r.defVal > V.minStat,
-            mv:  r.mvVal  > V.minStat
-          };
-          return `<div class="veteran-card" data-ci="${r.ci}" style="border:1px solid #444;border-radius:6px;padding:8px;margin-bottom:8px">
-            <div style="display:flex;justify-content:space-between;align-items:center">
-              <b>${u.type} N${u.tier}</b>
-              <span class="small">XP: ${u.xp}</span>
-            </div>
-            <div style="margin:6px 0">Nombre: <input class="veteran-name" type="text" maxlength="24" value="${HF.esc(u.name || '')}" placeholder="Veterano de..." style="width:70%"></div>
-            <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:4px">
-              <div>
-                <b>Subir +1</b><br>
-                <label><input type="radio" name="up_${r.ci}" value="atk"> ${attrLabel.atk} (${r.atkVal})</label>
-                <label><input type="radio" name="up_${r.ci}" value="def"> ${attrLabel.def} (${r.defVal})</label>
-                <label><input type="radio" name="up_${r.ci}" value="mv">  ${attrLabel.mv}  (${r.mvVal})</label>
+
+      const ATTRS = [
+        { key: 'atk', label: 'Ataque', icon: '⚔️' },
+        { key: 'def', label: 'Defensa', icon: '🛡️' },
+        { key: 'mv',  label: 'Movimiento', icon: '🥾' }
+      ];
+
+      // Estado de elección por unidad: { up: key|null, down: key|null, tier: boolean }
+      const choices = new Map(); // ci -> { up, down, tier }
+
+      // Calcula stats base según tipo y tier
+      function baseStats(u) {
+        const D = HF.UNITS[u.type] || {};
+        const t = Math.max(1, Math.min(4, u.tier | 0));
+        let ba, bd, bm;
+        if (u.type === 'ENG') {
+          ba = HF.CFG.engineer ? HF.CFG.engineer.attack : 0;
+          bd = HF.CFG.engineer ? HF.CFG.engineer.defense : 1;
+          bm = HF.CFG.engineer ? HF.CFG.engineer.move : 1;
+        } else if (u.type === 'INF') {
+          const elite = t >= HF.CFG.doctrine.pretorianTier;
+          ba = elite ? HF.CFG.doctrine.pretorianAtk : t;
+          bd = elite ? HF.CFG.doctrine.pretorianDef : t;
+          bm = D.move;
+        } else {
+          ba = (D.atk || 0) + t - 1;
+          bd = (D.def || 0) + t - 1;
+          bm = D.move;
+        }
+        return { ba, bd, bm };
+      }
+
+      // Calcula preview de stats efectivos dado una elección
+      function calcPreview(r, ch) {
+        const s = baseStats(r.u);
+        const v = r.u.vet || { atk: 0, def: 0, mv: 0 };
+        let atk = s.ba + v.atk;
+        let def = s.bd + v.def;
+        let mv  = s.bm + v.mv;
+        const min = V.minStat || 1;
+        if (ch.tier) {
+          const nt = Math.max(1, Math.min(4, (r.u.tier + 1) | 0));
+          let nBa, nBd, nBm;
+          if (r.u.type === 'ENG') {
+            nBa = HF.CFG.engineer ? HF.CFG.engineer.attack : 0;
+            nBd = HF.CFG.engineer ? HF.CFG.engineer.defense : 1;
+            nBm = HF.CFG.engineer ? HF.CFG.engineer.move : 1;
+          } else if (r.u.type === 'INF') {
+            const elite = nt >= HF.CFG.doctrine.pretorianTier;
+            nBa = elite ? HF.CFG.doctrine.pretorianAtk : nt;
+            nBd = elite ? HF.CFG.doctrine.pretorianDef : nt;
+            nBm = s.bm;
+          } else {
+            nBa = (s.ba - (r.u.tier - 1)) + nt - 1;
+            nBd = (s.bd - (r.u.tier - 1)) + nt - 1;
+            nBm = s.bm;
+          }
+          atk = nBa + 1; def = nBd + 1; mv = nBm + 1;
+        } else {
+          if (ch.up === 'atk') atk += 1;
+          if (ch.up === 'def') def += 1;
+          if (ch.up === 'mv')  mv  += 1;
+          if (ch.down === 'atk') atk -= 1;
+          if (ch.down === 'def') def -= 1;
+          if (ch.down === 'mv')  mv  -= 1;
+        }
+        return { atk, def, mv, ok: atk >= min && def >= min && mv >= min };
+      }
+
+      // Construir HTML de una tarjeta individual (sin listeners internos)
+      function buildCardHTML(r) {
+        const u = r.u;
+        const D = HF.UNITS[u.type] || {};
+        const s = baseStats(u);
+        const curAtk = s.ba + (u.vet.atk || 0);
+        const curDef = s.bd + (u.vet.def || 0);
+        const curMv  = s.bm + (u.vet.mv || 0);
+        const min = V.minStat || 1;
+        const ch = choices.get(r.ci) || { up: null, down: null, tier: false };
+        const prev = calcPreview(r, ch);
+
+        function canDown(key) {
+          let tAtk = curAtk, tDef = curDef, tMv = curMv;
+          if (key === 'atk') tAtk -= 1;
+          if (key === 'def') tDef -= 1;
+          if (key === 'mv')  tMv -= 1;
+          if (ch.up === 'atk') tAtk += 1;
+          if (ch.up === 'def') tDef += 1;
+          if (ch.up === 'mv')  tMv += 1;
+          return tAtk >= min && tDef >= min && tMv >= min;
+        }
+
+        const attrsHtml = ATTRS.map(a => {
+          const key = a.key;
+          const cur = key === 'atk' ? curAtk : key === 'def' ? curDef : curMv;
+          const isUp = ch.up === key;
+          const isDown = ch.down === key;
+          const downOk = canDown(key);
+          return `
+            <div class="attr-group" data-attr="${key}" style="display:flex;flex-direction:column;gap:4px;min-width:70px">
+              <div style="font-size:0.75em;color:#666;text-transform:uppercase">${a.label}</div>
+              <div style="display:flex;gap:4px">
+                <button type="button" class="vet-btn" data-act="up-${key}" style="flex:1;padding:6px;border:2px solid ${isUp ? '#fbbf24' : '#444'};background:${isUp ? '#3a3a6e' : '#24243e'};color:#fff;border-radius:5px;cursor:pointer;font-weight:700;font-size:0.85em">+1</button>
+                <span class="vet-val" style="color:#888">${cur}</span>
+                <button type="button" class="vet-btn" data-act="down-${key}" ${!downOk ? 'disabled' : ''} style="flex:1;padding:6px;border:2px solid ${isDown ? '#fbbf24' : (downOk ? '#444' : '#666')};background:${isDown ? '#3a3a6e' : '#24243e'};color:#fff;border-radius:5px;cursor:${downOk ? 'pointer' : 'not-allowed'};font-weight:700;font-size:0.85em;opacity:${downOk ? 1 : 0.5}">−1</button>
               </div>
-              <div>
-                <b>Bajar −1</b><br>
-                <label><input type="radio" name="down_${r.ci}" value="atk" ${canDown.atk ? '' : 'disabled'}> ${attrLabel.atk} (${r.atkVal})${!canDown.atk ? ' — mínimo' : ''}</label>
-                <label><input type="radio" name="down_${r.ci}" value="def" ${canDown.def ? '' : 'disabled'}> ${attrLabel.def} (${r.defVal})${!canDown.def ? ' — mínimo' : ''}</label>
-                <label><input type="radio" name="down_${r.ci}" value="mv"  ${canDown.mv ? '' : 'disabled'}> ${attrLabel.mv}  (${r.mvVal})${!canDown.mv ? ' — mínimo' : ''}</label>
+            </div>
+          `;
+        }).join('');
+
+        const collapsedByDefault = rows.length > 2;
+        const toggleIcon = collapsedByDefault ? '▶' : '▼';
+        const bodyStyle = collapsedByDefault ? 'display:none' : '';
+
+        return `<div class="veteran-card" data-ci="${r.ci}" style="border:1px solid #444;border-radius:8px;padding:8px;margin-bottom:8px;background:#1a1a2e">
+          <!-- Cabecera compacta (siempre visible, clic para expandir/colapsar) -->
+          <div class="vet-header" data-act="toggle-${r.ci}" data-ci="${r.ci}" style="display:flex;align-items:center;gap:6px;margin-bottom:6px;cursor:pointer;width:100%;text-align:left;padding:6px 8px;border-radius:6px;background:#1e1e38">
+            <div style="flex:1;min-width:0">
+              <div style="display:flex;justify-content:space-between;align-items:baseline">
+                <b style="font-size:1em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${r.unitName}</b>
+                <span class="vet-xp" style="font-size:0.78em;color:#888">XP ${u.xp}</span>
+              </div>
+              <div style="display:flex;gap:5px;font-size:0.82em;color:#ccc;white-space:nowrap">
+                <span>${D.icon || ''} N${u.tier} · ${u.type}</span>
+                <span class="vet-stats" style="font-weight:700">⚔️${curAtk} 🛡️${curDef} 🥾${curMv}</span>
               </div>
             </div>
-            ${r.canPromote ? `<label style="display:block;margin-top:6px"><input type="checkbox" class="vet-promote" data-ci="${r.ci}"> Ascender a N${u.tier + 1} (XP → 0)</label>` : ''}
-          </div>`;
-        }).join('')}
-        <div class="row" style="margin-top:8px">
-          <button id="vetApply" class="pri grow">Aplicar</button>
-          <button id="vetPostpone">Posponer</button>
+            <span class="vet-toggle-icon" data-act="toggle-${r.ci}" data-ci="${r.ci}" style="padding:2px 6px;border:1px solid #555;border-radius:4px;background:#24243e;color:#fff;cursor:pointer;font-size:0.8em">${toggleIcon}</span>
+          </div>
+          <!-- Cuerpo colapsable -->
+          <div class="vet-body${collapsedByDefault ? ' vet-collapsed' : ''}" style="margin-top:6px;padding-top:6px;border-top:1px solid #333${collapsedByDefault ? ';display:none' : ''}">
+            <!-- Vista previa stats finales -->
+            <div class="veteran-card-preview" style="margin-bottom:6px;padding:6px;background:#24243e;border-radius:5px;border:1px solid ${prev.ok ? '#4ade80' : '#ef4444'}">
+              <span style="font-size:0.75em;color:#888;margin-right:6px">Vista previa:</span>
+              <span class="prev-atk" style="color:${prev.atk < curAtk ? '#ef4444' : prev.atk > curAtk ? '#4ade80' : '#fff'}">⚔️${prev.atk}</span>
+              <span class="prev-def" style="color:${prev.def < curDef ? '#ef4444' : prev.def > curDef ? '#4ade80' : '#fff'}">🛡️${prev.def}</span>
+              <span class="prev-mv" style="color:${prev.mv < curMv ? '#ef4444' : prev.mv > curMv ? '#4ade80' : '#fff'}">🥾${prev.mv}</span>
+              ${!prev.ok ? ' <span style="color:#ef4444;font-size:0.75em">⚠ algún atributo < 1</span>' : ''}
+            </div>
+            <!-- Controles +1 / -1 por atributo -->
+            <div style="margin-bottom:6px">
+              <div style="font-size:0.75em;color:#888;margin-bottom:4px">Modificar atributos (+1 / −1):</div>
+              <div style="display:flex;gap:4px;flex-wrap:wrap">${attrsHtml}</div>
+            </div>
+            <!-- Subir de nivel -->
+            <div style="margin-bottom:6px">
+              <button type="button" class="vet-tier-btn" data-act="tier" ${!r.canPromote ? 'disabled' : ''} style="width:100%;padding:7px;border:2px solid ${r.canPromote ? (ch.tier ? '#fbbf24' : '#b45309') : '#444'};background:${ch.tier ? '#3a3a6e' : '#24243e'};color:${r.canPromote ? '#fbbf24' : '#666'};border-radius:5px;cursor:pointer;font-weight:700;font-size:0.85em">
+                ${r.canPromote ? (ch.tier ? '✔' : '⭐') + ' Nivel ' + (u.tier + 1) + ' (XP=0)' : '⭐ Nivel máximo'}
+              </button>
+            </div>
+            <!-- Nombre personalizado (plegado tras acción secundaria) -->
+            <div style="margin-bottom:0">
+              <button type="button" class="vet-name-btn" data-act="name-${r.ci}" style="width:100%;padding:6px;border:1px solid #555;border-radius:5px;background:#24243e;color:#fff;cursor:pointer;font-size:0.85em;text-align:left">✏️ Renombrar unidad</button>
+              <div class="vet-name-wrap" style="display:none;margin-top:5px">
+                <input class="veteran-name" type="text" maxlength="24" value="${HF.esc(u.name || '')}" placeholder="Nombre personalizado de la unidad..." style="width:100%;padding:5px;border-radius:4px;border:1px solid #555;background:#24243e;color:#fff;font-size:0.85em">
+              </div>
+            </div>
+          </div>
         </div>`;
+      }
+
+      // Renderizar todas las tarjetas (solo HTML, listeners se asignan una vez al contenedor)
+      function renderCards(container) {
+        container.innerHTML = rows.map(r => buildCardHTML(r)).join('');
+      }
+
+      // Actualizar solo los estados visuales de una tarjeta sin re-crear el HTML
+      function updateCardUI(card, r) {
+        const ci = +card.dataset.ci;
+        const u = r.u;
+        const D = HF.UNITS[u.type] || {};
+        const s = baseStats(u);
+        const curAtk = s.ba + (u.vet.atk || 0);
+        const curDef = s.bd + (u.vet.def || 0);
+        const curMv  = s.bm + (u.vet.mv || 0);
+        const min = V.minStat || 1;
+        const ch = choices.get(ci) || { up: null, down: null, tier: false };
+        const prev = calcPreview(r, ch);
+
+        function canDown(key) {
+          let tAtk = curAtk, tDef = curDef, tMv = curMv;
+          if (key === 'atk') tAtk -= 1;
+          if (key === 'def') tDef -= 1;
+          if (key === 'mv')  tMv -= 1;
+          if (ch.up === 'atk') tAtk += 1;
+          if (ch.up === 'def') tDef += 1;
+          if (ch.up === 'mv')  tMv += 1;
+          return tAtk >= min && tDef >= min && tMv >= min;
+        }
+
+        // Actualizar XP
+        const xpEl = card.querySelector('.vet-xp');
+        if (xpEl) xpEl.textContent = 'XP: ' + u.xp;
+
+        // Actualizar preview
+        const previewEl = card.querySelector('.veteran-card-preview');
+        if (previewEl) {
+          previewEl.style.borderColor = prev.ok ? '#4ade80' : '#ef4444';
+          const pa = previewEl.querySelector('.prev-atk');
+          const pd = previewEl.querySelector('.prev-def');
+          const pm = previewEl.querySelector('.prev-mv');
+          if (pa) pa.textContent = '⚔️' + prev.atk; pa.style.color = prev.atk < curAtk ? '#ef4444' : prev.atk > curAtk ? '#4ade80' : '#fff';
+          if (pd) pd.textContent = '🛡️' + prev.def; pd.style.color = prev.def < curDef ? '#ef4444' : prev.def > curDef ? '#4ade80' : '#fff';
+          if (pm) pm.textContent = '🥾' + prev.mv; pm.style.color = prev.mv < curMv ? '#ef4444' : prev.mv > curMv ? '#4ade80' : '#fff';
+        }
+
+        // Actualizar botones de atributos
+        ATTRS.forEach(a => {
+          const key = a.key;
+          const group = card.querySelector(`.attr-group[data-attr="${key}"]`);
+          if (!group) return;
+          const upBtn = group.querySelector(`[data-act="up-${key}"]`);
+          const downBtn = group.querySelector(`[data-act="down-${key}"]`);
+          const valSpan = group.querySelector('.vet-val');
+          const cur = key === 'atk' ? curAtk : key === 'def' ? curDef : curMv;
+          const isUp = ch.up === key;
+          const isDown = ch.down === key;
+          const downOk = canDown(key);
+
+          if (upBtn) {
+            upBtn.style.borderColor = isUp ? '#fbbf24' : '#444';
+            upBtn.style.background = isUp ? '#3a3a6e' : '#24243e';
+          }
+          if (downBtn) {
+            downBtn.disabled = !downOk;
+            downBtn.style.borderColor = isDown ? '#fbbf24' : (downOk ? '#444' : '#666');
+            downBtn.style.background = isDown ? '#3a3a6e' : '#24243e';
+            downBtn.style.opacity = downOk ? 1 : 0.5;
+            downBtn.style.cursor = downOk ? 'pointer' : 'not-allowed';
+          }
+          if (valSpan) valSpan.textContent = cur;
+        });
+
+        // Actualizar botón tier
+        const tierBtn = card.querySelector('.vet-tier-btn');
+        if (tierBtn) {
+          tierBtn.disabled = !r.canPromote;
+          if (!r.canPromote) {
+            tierBtn.textContent = '⭐ Nivel máximo alcanzado';
+            tierBtn.style.color = '#666';
+            tierBtn.style.borderColor = '#444';
+            tierBtn.style.background = '#24243e';
+          } else {
+            tierBtn.textContent = (ch.tier ? '✔' : '⭐') + ' Subir a Nivel ' + (u.tier + 1) + ' (Reinicia XP)';
+            tierBtn.style.color = '#fbbf24';
+            tierBtn.style.borderColor = ch.tier ? '#fbbf24' : '#b45309';
+            tierBtn.style.background = ch.tier ? '#3a3a6e' : '#24243e';
+          }
+        }
+      }
+
+      const html = `<div style="display:flex;flex-direction:column;height:100%">
+        <h3 style="margin:0 0 6px 0;font-size:1.15em">⭐ Gestión de veteranos — Turno ${g.turn}</h3>
+        <div class="small" style="margin:0 0 8px 0;color:#bbb;font-size:0.85em">Elige qué subir (+1) y qué bajar (−1) por unidad, o asciende de nivel. Ningún atributo puede quedar por debajo de 1.</div>
+        <div id="vet-scroll" style="flex:1;overflow-y:auto;overflow-x:hidden;padding-right:6px">
+          <div id="vet-cards-container"></div>
+        </div>
+        <div id="vet-bar" style="position:sticky;bottom:0;left:0;right:0;display:flex;gap:8px;justify-content:flex-end;padding:10px 12px;background:rgba(26,26,46,0.97);border-top:1px solid #444;z-index:10;backdrop-filter:blur(6px)">
+          <button id="vetPostpone" style="padding:8px 16px;border-radius:6px;border:1px solid #555;background:#24243e;color:#fff;cursor:pointer;font-size:0.9em">Posponer</button>
+          <button id="vetApply" style="padding:8px 20px;border-radius:6px;border:none;background:#fbbf24;color:#1a1a2e;cursor:pointer;font-weight:700;font-size:0.9em">Aplicar</button>
+        </div>
+      </div>`;
       HF.modal(html, m => {
-        const byCi = {}; for (const r of rows) byCi[r.ci] = r;
+        const container = m.querySelector('#vet-cards-container');
         const applyBtn = m.querySelector('#vetApply');
         const postponeBtn = m.querySelector('#vetPostpone');
         postponeBtn.onclick = () => HF.closeModal();
+
+        renderCards(container);
+
+        // Un único event listener de delegación: maneja toggle, nombre, atributos y tier.
+        container.addEventListener('click', function (e) {
+          // Toggle colapsar/expandir (cabecera de la tarjeta o ícono ▶/▼)
+          const toggleBtn = e.target.closest('.vet-header, .vet-toggle-icon');
+          if (toggleBtn) {
+            e.preventDefault();
+            e.stopPropagation();
+            const card = toggleBtn.closest('.veteran-card');
+            if (!card) return;
+            const body = card.querySelector('.vet-body');
+            const toggleIcon = card.querySelector('.vet-toggle-icon');
+            const collapsed = body.classList.toggle('vet-collapsed');
+            body.style.display = collapsed ? 'none' : '';
+            if (toggleIcon) toggleIcon.textContent = collapsed ? '▶' : '▼';
+            return;
+          }
+          // Mostrar / ocultar campo de renombrado
+          const nameBtn = e.target.closest('.vet-name-btn');
+          if (nameBtn) {
+            e.preventDefault();
+            e.stopPropagation();
+            const card = nameBtn.closest('.veteran-card');
+            if (!card) return;
+            const wrap = card.querySelector('.vet-name-wrap');
+            const shown = wrap.style.display === '';
+            wrap.style.display = shown ? 'none' : '';
+            nameBtn.textContent = shown ? '✏️ Renombrar unidad' : '✕ Ocultar';
+            return;
+          }
+          // Botones de atributo (+1/-1) y subir de nivel
+          const btn = e.target.closest('.vet-btn, .vet-tier-btn');
+          if (!btn) return;
+          const card = btn.closest('.veteran-card');
+          if (!card) return;
+          const ci = +card.dataset.ci;
+          const r = rows.find(x => x.ci === ci); if (!r) return;
+          const act = btn.dataset.act;
+          let ch = choices.get(ci) || { up: null, down: null, tier: false };
+
+          if (act === 'tier') {
+            if (!r.canPromote) return;
+            ch = { up: null, down: null, tier: !ch.tier };
+          } else if (act.startsWith('up-')) {
+            const key = act.replace('up-', '');
+            ch.tier = false;
+            ch.up = (ch.up === key) ? null : key;
+            if (ch.down === key) ch.down = null;
+          } else if (act.startsWith('down-')) {
+            const key = act.replace('down-', '');
+            ch.tier = false;
+            ch.down = (ch.down === key) ? null : key;
+            if (ch.up === key) ch.up = null;
+          }
+          choices.set(ci, ch);
+          updateCardUI(card, r);
+        }, true);
+
         applyBtn.onclick = () => {
-          for (const card of m.querySelectorAll('.veteran-card')) {
-            const ci = +card.dataset.ci, r = byCi[ci]; if (!r) continue;
+          for (const card of container.querySelectorAll('.veteran-card')) {
+            const ci = +card.dataset.ci;
+            const r = rows.find(x => x.ci === ci); if (!r) continue;
+            const u = r.u;
+            const ch = choices.get(ci) || { up: null, down: null, tier: false };
+
+            // Guardar nombre personalizado
             const nameInput = card.querySelector('.veteran-name');
             if (nameInput) HF.setVeteranName(g, ci, nameInput.value);
-            const promoteChk = card.querySelector('.vet-promote');
-            if (promoteChk && promoteChk.checked) {
-              if (r.u.tier < 4) { r.u.tier++; r.u.xp = 0; }
-              continue;
+
+            if (ch.tier) {
+              // --- Subir de Tier ---
+              if (r.canPromote) {
+                u.tier += 1;
+                u.xp = 0;
+                const D = HF.UNITS[u.type] || {};
+                const t = Math.max(1, Math.min(4, u.tier | 0));
+                if (u.type !== 'ENG') {
+                  u.at = (D.atk || 0) + t - 1;
+                  u.def = (D.def || 0) + t - 1;
+                  if (u.type === 'CAB' && g.f && g.f[u.owner] && g.f[u.owner].KNIGHTLY_ORDER) {
+                    u.def = D.defKnight + t - 1;
+                  }
+                }
+                u.mv = D.move || 0;
+                if (u.type === 'ENG' && HF.CFG.engineer) {
+                  u.at = HF.CFG.engineer.attack || 0;
+                  u.def = HF.CFG.engineer.defense || 1;
+                  u.mv = HF.CFG.engineer.move || 1;
+                }
+              }
+            } else if (ch.up || ch.down) {
+              // --- Trade-off libre (+1 / -1) ---
+              u.vet = u.vet || { atk: 0, def: 0, mv: 0 };
+              const st = HF.unitStats(g, u.type, u.tier, u.owner);
+              const curAtk = (st.atk || 0) + (u.vet.atk || 0);
+              const curDef = (st.def || 0) + (u.vet.def || 0);
+              const curMv  = (st.move || 0) + (u.vet.mv || 0);
+              const min = V.minStat || 1;
+
+              let nextAtk = curAtk, nextDef = curDef, nextMv = curMv;
+              if (ch.up === 'atk') nextAtk += 1;
+              if (ch.up === 'def') nextDef += 1;
+              if (ch.up === 'mv')  nextMv += 1;
+              if (ch.down === 'atk') nextAtk -= 1;
+              if (ch.down === 'def') nextDef -= 1;
+              if (ch.down === 'mv')  nextMv -= 1;
+
+              if (nextAtk >= min && nextDef >= min && nextMv >= min) {
+                if (ch.up === 'atk') u.vet.atk += 1;
+                if (ch.up === 'def') u.vet.def += 1;
+                if (ch.up === 'mv')  u.vet.mv  += 1;
+                if (ch.down === 'atk') u.vet.atk -= 1;
+                if (ch.down === 'def') u.vet.def -= 1;
+                if (ch.down === 'mv')  u.vet.mv  -= 1;
+                u.xp = 0;
+              }
             }
-            const upSel = card.querySelector('input[name="up_' + ci + '"]:checked');
-            const downSel = card.querySelector('input[name="down_' + ci + '"]:checked');
-            if (!upSel || !downSel || upSel.value === downSel.value) continue;
-            const upK = upSel.value, downK = downSel.value;
-            r.u.vet[upK] = (r.u.vet[upK] || 0) + 1;
-            r.u.vet[downK] = (r.u.vet[downK] || 0) - 1;
-            r.u.xp = 0;
           }
           HF.closeModal();
-          refresh();
+          if (typeof refresh === 'function') refresh();
+          else if (typeof draw === 'function') draw();
           HF.sfx('good');
         };
       });
@@ -948,6 +1421,12 @@
     const banterTouch = () => { if (HF.banter) HF.banter.resetIdle(g); };
     el.addEventListener('pointerdown', banterTouch);
     el.addEventListener('wheel', banterTouch, { passive: true });
+    // Clic en el tablero: borra las burbujas de tutorial persistentes
+    // y avanza al siguiente paso del tutorial (un clic = un paso).
+    el.addEventListener('click', () => {
+      if (typeof HF.clearTutorialBubbles === 'function') HF.clearTutorialBubbles();
+      if (typeof HF._tutorialForceAdvance === 'function') HF._tutorialForceAdvance();
+    });
 
     // ----- ficha emergente (hover/tap) de edificios y unidades -----
     const tip = q('#tip');
@@ -1262,6 +1741,19 @@
     function scoreboard() {
       const stats = g.f.map((f, idx) => Object.assign(HF.factionSummary(g, f), { idx }));
       const maxPower = Math.max(1, ...stats.map(s => s.power));
+      const f = g.f[P];
+      const trs = HF.tradeRoutes(g, f);
+      const trL = trs.filter(r => r.kind === 'land').length, trS = trs.filter(r => r.kind === 'sea').length;
+      const totalUpGold = HF.upkeepOf(g, f, 'upGold', null), totalUpFood = HF.upkeepOf(g, f, 'up', null);
+      const vis = (g.caravans || []).filter(c => {
+        if (!c || c.dead) return false;
+        const cell = g.cells[c.path[c.pos]];
+        if (!cell) return false;
+        if (c.owner === P) return true;
+        if (c.owner === -1) return g.fog === 'NONE' || (g.fogMap && g.fogMap[cell.i] >= 1);
+        return HF.visible(g, cell.i);
+      });
+      const lootable = vis.filter(c => c.owner !== P).length;
       const card = s => {
         const f = s.f, mine = s.idx === 0;
         const capTxt = !s.alive ? 'Eliminado' : !s.cap ? 'Sin capital' : s.threat ? 'En peligro' : 'Segura';
@@ -1296,6 +1788,15 @@
       };
       HF.modal(`<div class="score-top"><h3><img class="modal-ico" src="assets/ui/codex.webp" alt="" draggable="false"> Marcador · Turno ${g.turn}</h3><button id="scClose" aria-label="Cerrar">✕</button></div>
         <div class="dim small" style="margin:-4px 0 6px">🎯 ${goalText(g)}${g.online ? ` · 🌐 Asiento ${P + 1} (${g.online.host ? 'anfitrión' : 'invitado'})` : ''}</div>
+        <div class="score-summary" style="margin:8px 0;padding:8px;background:rgba(245,185,66,.08);border-radius:12px;border:1px solid var(--line)">
+          <div style="font-size:12px;color:var(--dim);margin-bottom:4px"><b>📊 Resumen facción ${HF.esc(f.name)}</b></div>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:12px">
+            <span>💰 Mantenimiento: −${totalUpGold} oro · −${totalUpFood} trigo/turno</span>
+            ${trL ? `<span>🛣 Rutas terrestres: ${trL}</span>` : ''}
+            ${trS ? `<span>⛵ Rutas marítimas: ${trS}</span>` : ''}
+            ${vis.length ? `<span>🐫 Convoyes: ${vis.length}${lootable ? ` · ⚔${lootable} saqueables` : ''}</span>` : ''}
+          </div>
+        </div>
         <div class="score-grid">${stats.map(card).join('')}</div>
         <div class="dim small" style="margin-top:6px">Toca una tarjeta para ver el desglose completo.</div>`, m => {
         m.querySelector('#scClose').onclick = HF.closeModal;
@@ -1319,7 +1820,7 @@
       <div class="grid3" style="grid-template-columns:1fr"><button id="r" class="pri">${HF.t('GAME_CONTINUE')}</button><button id="c">${HF.t('GAME_CENTER')}</button><button id="w">${HF.t('GAME_CODEX')}</button><button id="sm">🔗 Enlace del mapa</button><button id="rp">🎬 Compartir partida</button><button id="s">${HF.t('GAME_SAVE_EXIT')}</button><button id="a">${HF.t('GAME_ABANDON')}</button></div>`, m => {
       m.querySelector('#r').onclick = HF.closeModal;
       m.querySelector('#c').onclick = () => { board.fit(); HF.closeModal(); };
-      m.querySelector('#w').onclick = () => HF.codex();
+      m.querySelector('#w').onclick = () => { HF.closeModal(); HF.go('help'); };
       const sm = m.querySelector('#sm');
       if (sm) sm.onclick = () => { HF.closeModal(); HF.shareMapLink(g); };
       m.querySelector('#rp').onclick = () => { HF.closeModal(); if (HF.replays) HF.replays.share(g.replayId, g); };
@@ -1583,7 +2084,8 @@
     refresh();
     board.startView();
     // Prólogo cinematográfico: solo la primera vez (configurable en Ajustes).
-    if (HF.introCrawl) HF.introCrawl(g);
+    // Se omite en el tutorial de primer contacto (_tutorial).
+    if (!g._tutorial && HF.introCrawl) HF.introCrawl(g);
     if (g.turn === 1 && g.mode !== 'skirmish' || g.mode === 'daily') {
       const m = g.meta || {};
       HF.modal(`<h3>${HF.esc(m.name || 'Desafío')}</h3><p>${goalText(g)}</p>${m.par ? `<div class="dim small">★ en ≤ ${m.par} turnos · ★ ${HF.CHTXT[m.challenge]}</div>` : ''}<br><button class="pri" id="x" style="width:100%">¡Vamos!</button>`, mm => mm.querySelector('#x').onclick = HF.closeModal);

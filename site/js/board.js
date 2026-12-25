@@ -581,9 +581,32 @@
   // resto del tablero.
   P.drawUnitLevel = function (ctx, u, x, y, fs) {
     if (!u || !(u.tier > 1)) return null;
+    const g = this.game;
+    const D = HF.UNITS[u.type] || {};
+    const t = Math.max(1, Math.min(4, u.tier | 0));
+    // Stats base según tipo y tier
+    let baseAtk, baseDef, baseMv;
+    if (u.type === 'ENG') {
+      baseAtk = HF.CFG.engineer ? HF.CFG.engineer.attack : 0;
+      baseDef = HF.CFG.engineer ? HF.CFG.engineer.defense : 1;
+      baseMv  = HF.CFG.engineer ? HF.CFG.engineer.move : 1;
+    } else if (u.type === 'INF') {
+      const elite = t >= HF.CFG.doctrine.pretorianTier;
+      baseAtk = elite ? HF.CFG.doctrine.pretorianAtk : t;
+      baseDef = elite ? HF.CFG.doctrine.pretorianDef : t;
+      baseMv  = D.move;
+    } else {
+      baseAtk = (D.atk || 0) + t - 1;
+      baseDef = (D.def || 0) + t - 1;
+      baseMv  = D.move;
+    }
+    // Stats efectivos con bonificaciones de veterano
+    const vet = u.vet || { atk: 0, def: 0, mv: 0 };
+    const effAtk = baseAtk + (vet.atk || 0);
+    const effDef = baseDef + (vet.def || 0);
+    const effMv  = baseMv  + (vet.mv || 0);
+
     const lab = String(u.tier);
-    // Sin mínimo absoluto grande: a zoom lejano la cifra se oculta en vez de
-    // desbordar una casilla que ya es más pequeña que el propio glifo.
     const font = Math.min(fs * .32, 11);
     if (font < 7) return null;
     ctx.save();
@@ -593,11 +616,8 @@
     const margin = Math.max(1.5, fs * .05);
     const dy = fs * .28;
     const ty = y + dy;
-    // El glifo es más estrecho en su base: ahí se calcula el límite derecho.
     const edge = hexHalfWidthAt(dy + hh, fs);
     const tx = Math.min(x + fs * .44, x + edge - margin - hw);
-    // Halo oscuro: la cifra se lee tanto sobre el arte de la unidad como sobre
-    // el suelo, sin una placa que tape el diorama.
     ctx.lineJoin = 'round';
     ctx.lineWidth = Math.max(2, font * .55);
     ctx.strokeStyle = 'rgba(8,14,28,.92)';
@@ -605,6 +625,33 @@
     ctx.fillStyle = '#ffd34d';
     ctx.fillText(lab, tx, ty);
     ctx.restore();
+
+    // Segunda línea: nombre (u.name si existe, sino tipo) + stats efectivos compactos
+    const unitName = u.name || D.name || u.type;
+    const statsTxt = `⚔️${effAtk} 🛡️${effDef} 🥾${effMv}`;
+    const nameFont = Math.max(7, Math.min(fs * .24, 9));
+    const statsFont = Math.max(6, Math.min(fs * .20, 8));
+    const ny = ty + font * .62;
+    const sy = ny + nameFont * .62;
+
+    ctx.save();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    // Nombre: blanco con halo
+    ctx.font = '700 ' + nameFont + 'px "Plus Jakarta Sans", sans-serif';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(1.5, nameFont * .45);
+    ctx.strokeStyle = 'rgba(8,14,28,.85)';
+    ctx.strokeText(unitName, x, ny);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(unitName, x, ny);
+    // Stats: gris claro con halo
+    ctx.font = '700 ' + statsFont + 'px "Plus Jakarta Sans", sans-serif';
+    ctx.lineWidth = Math.max(1.5, statsFont * .45);
+    ctx.strokeText(statsTxt, x, sy);
+    ctx.fillStyle = '#d8d8d8';
+    ctx.fillText(statsTxt, x, sy);
+    ctx.restore();
+
     return { x: tx, y: ty, font, w: hw * 2, h: font, margin };
   };
   // Barra delgada de XP bajo la unidad: xp/100 con color por umbral.
@@ -1413,9 +1460,9 @@
           if (u.owner === me) unitStatus.push({ u, x, y });
         }
       }
-      // Vista OTAN: en las casillas libres se ve el valor de defensa de la
-      // posición (edificio/aura/zona de control) y el bonus de terreno.
-      if (nato && !c.u && f === 2) this.drawNatoTileDefense(ctx, c, x, y, fs);
+      // Vista OTAN y Combate: en las casillas libres se ve el valor de defensa
+      // de la posición (edificio/aura/zona de control) y el bonus de terreno.
+      if (!c.u && f === 2 && (nato || combat)) this.drawNatoTileDefense(ctx, c, x, y, fs);
       if (c.deg && !nato) { ctx.font = fs * .5 + 'px sans-serif'; ctx.fillText('💔', x - fs * .5, y - fs * .5); }
       // estados de doctrina visibles en el tablero
       ctx.fillStyle = INK; ctx.font = fs * .45 + 'px sans-serif';
@@ -1517,23 +1564,31 @@
       const lh = 15, h = lines.length * lh + 10;
       const stack = bubbleStack[b.i] || 0;
       bubbleStack[b.i] = stack + 1;
-      const y = y0 - this._lift(c) - fs * 1.9 - stack * (h + 6);
-      const fill = isEnemy ? 'rgba(127,29,29,.95)'
+      const tutorialOffset = b.kind === 'tutorial' ? fs * 1.2 : 0;
+      const y = y0 - this._lift(c) - fs * 1.9 - tutorialOffset - stack * (h + 6);
+      const fill = b.kind === 'tutorial' ? 'rgba(127,29,29,.97)'
+        : isEnemy ? 'rgba(127,29,29,.95)'
         : isAlly ? 'rgba(30,41,59,.96)'
         : isInt ? 'rgba(58,46,16,.96)'
         : b.kind === 'bad' ? 'rgba(94,36,42,.94)'
         : b.kind === 'good' ? 'rgba(31,75,56,.94)' : 'rgba(22,34,54,.94)';
+      const stroke = b.kind === 'tutorial' ? '#b91c1c'
+        : isEnemy ? '#b91c1c' : isAlly ? '#3b82f6' : isInt ? '#f5b942' : 'rgba(244,239,234,.18)';
+      const lw = b.kind === 'tutorial' ? 2 : (isInt ? 1.5 : 1);
+      const txtColor = b.kind === 'tutorial' ? '#ffe5e5' : (isInt ? '#f5d67a' : INK);
       ctx.save();
-      ctx.globalAlpha = Math.min(1, Math.max(0, b.life / .45));
+      // Las burbujas de tutorial no se desvanecen (persistentes hasta clic).
+      const alpha = b.kind === 'tutorial' ? 1 : Math.min(1, Math.max(0, b.life / (b.lifeMax || 3)));
+      ctx.globalAlpha = alpha;
       ctx.translate(x, y); ctx.scale(pop, pop);
       ctx.shadowColor = 'rgba(10,15,29,.45)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 3;
       this._roundRect(ctx, -tw / 2, -h, tw, h, 9); ctx.fillStyle = fill; ctx.fill();
       ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0;
-      ctx.strokeStyle = isEnemy ? '#b91c1c' : isAlly ? '#3b82f6' : isInt ? '#f5b942' : 'rgba(244,239,234,.18)';
-      ctx.lineWidth = isInt ? 1.5 : 1; ctx.stroke();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lw; ctx.stroke();
       ctx.beginPath(); ctx.moveTo(-5, 0); ctx.lineTo(5, 0); ctx.lineTo(0, 8); ctx.closePath();
       ctx.fillStyle = fill; ctx.fill();
-      ctx.fillStyle = isInt ? '#f5d67a' : INK;
+      ctx.fillStyle = txtColor;
       lines.forEach((l, k) => ctx.fillText(l, 0, -h + 7 + lh / 2 + k * lh));
       ctx.restore();
     }

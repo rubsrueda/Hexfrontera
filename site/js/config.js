@@ -363,7 +363,7 @@
     biomes: {
       plains: { name: 'Llanuras', sea: .10, hill: .12, mtn: .05, tree: .12 },
       forest: { name: 'Bosques', sea: .10, hill: .15, mtn: .06, tree: .35 },
-      archipelago: { name: 'Archipiélago', sea: .5, hill: .10, mtn: .04, tree: .12 },
+      archipelago: { name: 'Islas', sea: .5, hill: .10, mtn: .04, tree: .12 },
       mountains: { name: 'Montañas', sea: .10, hill: .25, mtn: .15, tree: .12 }
     },
 

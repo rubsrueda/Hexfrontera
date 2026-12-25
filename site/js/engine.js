@@ -469,7 +469,12 @@
   function caravanBlocked(g, cellId, except) {
     const c = g.cells[cellId];
     if (!c) return true;
-    if (c.u) return true;
+    if (c.u) {
+      // Una unidad amiga (mismo dueño que la caravana) no bloquea el paso.
+      const owner = except && except.owner != null ? except.owner : null;
+      if (c.u.owner === owner) return false;
+      return true; // enemiga o neutral: bloquea
+    }
     if (c.fire > 0 || c.burn > 0) return true;
     return (g.caravans || []).some(k => k !== except && !k.dead && k.path[k.pos] === cellId);
   }
@@ -719,6 +724,7 @@
     ev(g, fromId, 'Urca de carga: ' + q + ' ' + (RES_ES[res] || res) + ' rumbo a ' + destName, 'info');
     // La repetición reconstruye la partida: registrar el envío manual.
     if (g.replayLog && !g.noReplay) g.replayLog.push([9, fromId, toId, res, q]);
+    recordAiAction(g, 'cargo', fromId, toId, res, q, abstractFor(g, 'cargo', fromId, toId, res, q));
     return { ok: true, qty: q };
   };
   // Destinos válidos para una carga: puertos propios (ciudad, pueblo o
@@ -1955,6 +1961,7 @@
     }));
     if (g.undo.length > 30) g.undo.shift();
   }
+  HF.snap = snap;
   function stripCell(c) { const o = Object.assign({}, c); return o; }
   HF.canUndo = g => g.undo.length > 0 && !g.over;
   HF.undo = g => {
@@ -2232,6 +2239,41 @@
     return { ok: true, kind: opt.k };
   }
   // Grabador determinista: solo las acciones exitosas entran al log.
+  // Historial de acciones recientes para el aprendizaje secuencial de la IA.
+  // Usa la misma firma canónica que ai-learning.js (HF.aiActionSig) para que
+  // las secuencias en vivo coincidan con las aprendidas de los replays.
+  const recordAiAction = (g, kindName, from, to, extra1, extra2, abs) => {
+    if (!g || g.noReplay) return;
+    if (!g._recentActions) g._recentActions = [];
+    let sig;
+    if (HF.aiActionSig) sig = HF.aiActionSig(kindName, from, to, extra1, extra2);
+    else {
+      const p = [kindName];
+      if (from != null) p.push('f' + from);
+      if (to != null) p.push('t' + to);
+      if (extra1 != null) p.push('x1' + extra1);
+      if (extra2 != null) p.push('x2' + extra2);
+      sig = p.join(':');
+    }
+    g._recentActions.push(sig);
+    if (g._recentActions.length > 3) g._recentActions.shift();
+    if (abs) {
+      if (!g._recentActionsAbs) g._recentActionsAbs = [];
+      g._recentActionsAbs.push(abs);
+      if (g._recentActionsAbs.length > 3) g._recentActionsAbs.shift();
+    }
+    // Revisión monotónica: invalida la caché de firmas de ai-learning.
+    g._aiActionSeq = (g._aiActionSeq || 0) + 1;
+  };
+
+  // La firma abstracta debe calcularse ANTES de aplicar la acción: al mover,
+  // la casilla de origen deja de tener unidad y la etiqueta sería '?'.
+  const abstractFor = (g, kindName, from, to, extra1, extra2) => {
+    if (!HF.aiAbstractAction) return null;
+    try { return HF.aiAbstractAction(g, g.cur, kindName, from, to, extra1, extra2); }
+    catch (e) { return null; }
+  };
+
   HF.act = function (g, from, to, kind) {
     // DIPLOMACIA: Validar canAttack antes de cualquier acción militar
     // kind puede ser 'atk' (ataque), 'move' (movimiento a casilla enemiga), etc.
@@ -2252,8 +2294,14 @@
         }
       }
     }
+    const actExtra = kind && kind !== 'move' ? kind : null;
+    const abs = abstractFor(g, 'move', from, to, actExtra, null);
     const r = actRaw(g, from, to, kind);
-    if (r && r.ok && g.replayLog && !g.noReplay) g.replayLog.push(kind ? [1, from, to, kind] : [1, from, to]);
+    if (r && r.ok) {
+      if (g.replayLog && !g.noReplay) g.replayLog.push(kind ? [1, from, to, kind] : [1, from, to]);
+      // Registrar sólo acciones que el motor aceptó.
+      recordAiAction(g, 'move', from, to, actExtra, null, abs);
+    }
     return r;
   };
 
@@ -2344,6 +2392,10 @@
     const f = g.f[g.cur], out = new Map(), def = HF.UNITS[type];
     if (!def) return out;
     const t = unitTier(type, tier);
+    if (type === 'ENG' && HF.CFG.engineer && HF.CFG.engineer.singleTier) {
+      const existingEng = g.cells.some(c => c && c.u && c.u.type === 'ENG' && c.u.owner === f.id);
+      if (existingEng) return out;
+    }
     if (t > 2 && has(f, 'ASCETIC_COMMUNE')) return out;
     const gr = grid(g), srcs = g.cells.filter(c => c && c.o === f.id && c.sup && def.from.indexOf(c.b) >= 0);
     if (!srcs.length) return out;
@@ -2374,6 +2426,11 @@
   function recruitRaw(g, type, ci, comp, tier) {
     const f = g.f[g.cur], t = unitTier(type, tier);
     if (g.over) return { ok: false, msg: 'Partida terminada' };
+    // Sólo puede haber un Ingeniero simultáneo por facción
+    if (type === 'ENG' && HF.CFG.engineer && HF.CFG.engineer.singleTier) {
+      const existingEng = g.cells.some(c => c && c.u && c.u.type === 'ENG' && c.u.owner === f.id);
+      if (existingEng) return { ok: false, msg: 'Ya tienes un Ingeniero en activo' };
+    }
     if (t > 2 && has(f, 'ASCETIC_COMMUNE')) return { ok: false, msg: 'El dogma ascético prohíbe el Tier 3' };
     const comps = recruitScan(g, type, t).get(ci);
     if (!comps || (comp != null && comps.indexOf(comp) < 0)) return { ok: false, msg: 'Casilla no válida o provincia sin recursos' };
@@ -2393,10 +2450,16 @@
     return { ok: true };
   }
   HF.recruit = function (g, type, ci, comp, tier) {
+    const safeComp = comp == null ? null : comp;
+    const safeTier = tier != null && tier > 1 ? tier : null;
+    const abs = abstractFor(g, 'recruit', type, ci, safeComp, safeTier);
     const r = recruitRaw(g, type, ci, comp, tier);
-    if (r && r.ok && g.replayLog && !g.noReplay) {
-      const t = tier || 1;
-      g.replayLog.push(t > 1 ? [3, type, ci, comp == null ? null : comp, t] : [3, type, ci, comp == null ? null : comp]);
+    if (r && r.ok) {
+      if (g.replayLog && !g.noReplay) {
+        const t = tier || 1;
+        g.replayLog.push(t > 1 ? [3, type, ci, safeComp, t] : [3, type, ci, safeComp]);
+      }
+      recordAiAction(g, 'recruit', type, ci, safeComp, safeTier, abs);
     }
     return r;
   };
@@ -2429,8 +2492,13 @@
     return { ok: true };
   }
   HF.build = function (g, b, ci) {
+    const abs = abstractFor(g, 'build', b, ci, null, null);
     const r = buildRaw(g, b, ci);
-    if (r && r.ok && g.replayLog && !g.noReplay) g.replayLog.push([2, b, ci, g.cells[ci] ? g.cells[ci].comp : null]);
+    if (r && r.ok) {
+      const comp = g.cells[ci] ? g.cells[ci].comp : null;
+      if (g.replayLog && !g.noReplay) g.replayLog.push([2, b, ci, comp]);
+      recordAiAction(g, 'build', b, ci, comp, null, abs);
+    }
     return r;
   };
   // Expansión acuario: préstamo de emergencia desde la capital.
@@ -2450,8 +2518,12 @@
     return { ok: true, amount: HF.CFG.loan.amount, turns: HF.CFG.loan.turns, perTurn: HF.CFG.loan.perTurn };
   }
   HF.loan = function (g, ci) {
+    const abs = abstractFor(g, 'loan', ci, null, null, null);
     const r = loanRaw(g, ci);
-    if (r && r.ok && g.replayLog && !g.noReplay) g.replayLog.push([5, ci]);
+    if (r && r.ok) {
+      if (g.replayLog && !g.noReplay) g.replayLog.push([5, ci]);
+      recordAiAction(g, 'loan', ci, null, null, null, abs);
+    }
     return r;
   };
 
@@ -2489,6 +2561,7 @@
     if (f.human) ev(g, ci, 'Banca: +' + qty + ' ' + RN[target] + ' por ' + cost + ' oro', 'good');
     HF.updateFog(g);
     if (g.replayLog && !g.noReplay) g.replayLog.push([10, target, qty, ci]);
+    recordAiAction(g, 'bank', target, qty, ci, null, abstractFor(g, 'bank', target, qty, ci, null));
     return { ok: true, cost: cost, exact: exact, qty: qty, target: target, rate: q.rate };
   };
 
@@ -2500,8 +2573,9 @@
     const n = g.cells.length;
     if (!g.fogMap) g.fogMap = new Int8Array(n);
     if (g.fog === 'NONE') { g.fogMap.fill(2); return; }
+    if (g.fog === 'EXPLORED') { g.fogMap.fill(1); }
     const gr = grid(g);
-    for (let i = 0; i < n; i++) if (g.fogMap[i] === 2) g.fogMap[i] = g.fog === 'EXPLORED' ? 1 : 1;
+    for (let i = 0; i < n; i++) if (g.fogMap[i] === 2) g.fogMap[i] = g.fog === 'EXPLORED' ? 1 : 0;
     const mark = (c, r) => { for (const d of gr.list) if (HF.hexDist(c, d) <= r) g.fogMap[d.i] = 2; };
     for (const c of gr.list) {
       const x = g.cells[c.i];
@@ -2619,7 +2693,35 @@
     return seconds + ' s';
   };
   HF.recordTimeline = g => {
-    g.timeline.push({ t: g.turn, terr: g.f.map(f => HF.territory(g, f.id)), gold: g.f.map(f => f.gold), units: g.f.map(f => g.cells.filter(c => c && c.u && c.u.owner === f.id).length) });
+    if (!g) return;
+    if (!Array.isArray(g.timeline)) g.timeline = [];
+    // Fase A: contadores ligeros por turno. `terr` incluye mar (compatibilidad);
+    // `land` mide solo tierra y `cities` cuenta ciudades, que es lo que necesita
+    // la medición de ritmo. No se guardan las casillas completas.
+    const land = g.f.map(() => 0);
+    const cities = g.f.map(() => 0);
+    for (const c of (g.cells || [])) {
+      if (!c || !(c.o >= 0) || c.o >= g.f.length) continue;
+      if (c.t !== T.MAR) land[c.o]++;
+      if (c.b === B.CIUDAD) cities[c.o]++;
+    }
+    const row = {
+      t: g.turn,
+      terr: g.f.map(f => HF.territory(g, f.id)),
+      land: land,
+      cities: cities,
+      gold: g.f.map(f => f.gold),
+      units: g.f.map(f => g.cells.filter(c => c && c.u && c.u.owner === f.id).length)
+    };
+    // `finish()` puede volver a registrar el mismo turno que `roundEnd()`.
+    // Se reemplaza la entrada existente y se limpian duplicados antiguos para
+    // que la serie tenga un solo punto por turno.
+    let i = g.timeline.findIndex(x => x && x.t === row.t);
+    if (i >= 0) g.timeline[i] = row;
+    else { g.timeline.push(row); i = g.timeline.length - 1; }
+    for (let j = g.timeline.length - 1; j >= 0; j--) {
+      if (j !== i && g.timeline[j] && g.timeline[j].t === row.t) g.timeline.splice(j, 1);
+    }
   };
 
   // ---------- turnos ----------

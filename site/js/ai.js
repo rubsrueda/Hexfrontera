@@ -592,6 +592,428 @@
     }
   }
 
+  // Estado derivado de Fase A para reacción estratégica (Fase B). Solo lectura
+  // de métricas/ctx: no toca buildMetrics ni aiReport.
+  function phaseBState(g, me, ctx) {
+    const m = ctx.metrics || {};
+    const net = ctx.net || { netFood: 0, netGold: 0 };
+    const f = g.f[me] || {};
+    const food = (f.food || 0), gold = (f.gold || 0), wood = (f.wood || 0);
+    const deficitCritical = !!f.deficit || net.netFood <= -8 || net.netGold <= -8 ||
+      (food <= 0 && net.netFood < 0) || (gold <= 0 && net.netGold < 0);
+    const reservesOk = food >= 28 && gold >= 24 && wood >= 18;
+    const economyHealthy = net.netFood > 0 && net.netGold > 0 && reservesOk && !deficitCritical;
+    const behindLand = ((m.landGainTurn != null && m.expectedLandGain > 0 && m.landGainTurn < m.expectedLandGain) ||
+      ((m.gapLand && typeof m.gapLand.diff === 'number') ? m.gapLand.diff < 0 : false));
+    const behindCity = (m.newCitiesTotal != null && g.turn >= 9 && m.newCitiesTotal < 1) || (m.cityPaceOk === false);
+    const rivalAhead = ((m.gapLand && m.gapLand.diff < 0) ||
+      ((m.gapProd && m.gapProd.diff) && (((m.gapProd.diff.gold || 0) < -6) || ((m.gapProd.diff.food || 0) < -6))));
+    const aheadLand = !!(m.gapLand && m.gapLand.diff > 0);
+    const aheadProd = !!((m.gapProd && m.gapProd.diff) && (((m.gapProd.diff.gold || 0) > 4) || ((m.gapProd.diff.food || 0) > 4)));
+    const aheadPower = (ctx.myPower || 0) > ((ctx.enemyPower || 0) * 1.05 + 1);
+    const phase = (m.phaseMode && m.phaseMode.mode) || (ctx.contact ? 'contact' : 'opening');
+    const contactPush = phase === 'contact' || phase === 'push' || !!ctx.contact || !!ctx.frontierActive;
+    const upkeepPressure = (net.netFood < 2 || net.netGold < 2) ||
+      ((m.ownArmyUpkeep && m.ownArmyUpkeep.gold || 0) > Math.max(12, (m.ownProd && m.ownProd.gross && m.ownProd.gross.gold || 0) * 0.55));
+    const behindPace = behindLand || rivalAhead;
+    const openingBehind = phase === 'opening' && behindLand;
+    // "Valor" aproximado: ventaja territorial ya confirmada + poder/ejército superior.
+    const aheadValue = aheadLand && (aheadPower || ((m.ownArmyCost && m.ownArmyCost.units || 0) > ((ctx.enemyUnits ? ctx.enemyUnits.length : 0) + 1)));
+    const pushAhead = phase === 'push' && aheadLand && (aheadProd || aheadValue) && net.netFood > 0 && net.netGold > 0 && !deficitCritical;
+    const waterMap = !!(ctx.mapProfile && (ctx.mapProfile.waterBucket || 0) >= 2);
+    return { m, net, f, food, gold, wood, deficitCritical, reservesOk, economyHealthy, behindLand, behindCity, rivalAhead, aheadLand, aheadProd, aheadPower, aheadValue, phase, contactPush, upkeepPressure, behindPace, openingBehind, pushAhead, waterMap };
+  }
+
+  // Fase B: ajusta sesgos/umbrales estratégicos con guardas económicas.
+  // No modifica métricas/reportes Fase A ni reglas de motor.
+  function applyPhaseB(g, me, ctx) {
+    const st = phaseBState(g, me, ctx);
+    ctx.phaseB = st;
+    const m = st.m;
+    const defend = ctx.stance === 'defend' || !!ctx.threatened;
+    const capitalDanger = (ctx.capital && ctx.threat && ctx.threat.danger) ? (ctx.threat.danger[ctx.capital.i] || 0) : 0;
+    const exposedFront = (ctx.frontier && ctx.mySettles || []).reduce((worst, si) =>
+      Math.max(worst, (ctx.threat && ctx.threat.danger && ctx.threat.danger[si]) || 0), 0);
+    const lethalThreat = !!ctx.threatened &&
+      (capitalDanger >= 8 || exposedFront >= 10 || ((m.threatPressures || []).some(x => x === 'capital' || x === 'settle') && exposedFront >= 6));
+
+    // 1) Expansión: acelerar si va detrás en ritmo/territorio, sin amenaza letal ni déficit crítico.
+    // No anula defensa ni v4. En opening con margen sano se empuja más (patrón ganador).
+    if (!defend && !lethalThreat && !st.deficitCritical && st.behindLand && (st.phase === 'opening' || !st.contactPush || st.economyHealthy)) {
+      let boost = st.economyHealthy && st.phase === 'opening' ? 1.08 : 1.03;
+      if (m.landGainTurn != null && m.expectedLandGain > 0) {
+        const ratio = m.landGainTurn / Math.max(1, m.expectedLandGain);
+        if (ratio < 0.5) boost += 0.05;
+        else if (ratio < 0.85) boost += 0.03;
+      }
+      if (m.gapLand && m.gapLand.diff < 0) boost += Math.min(0.05, Math.abs(m.gapLand.diff) / 220);
+      if (st.openingBehind && st.economyHealthy) boost += 0.03;
+      ctx.expandBias = clamp((ctx.expandBias || 1) * boost, 0.96, 1.30);
+    }
+    // En defensa/amenaza no anulamos v4: solo dejamos que mapPlan haya reducido
+    // levemente; no aplicamos boosts adicionales.
+
+    // 2) Ritmo urbano realista / prioridad de asentamiento.
+    ctx.cityFocus = false;
+    if (st.economyHealthy && st.behindCity) {
+      // T7 es preparación: no forzar ciudad en déficit (ya excluido por economyHealthy).
+      // Hito realista T9 para primera ciudad; luego 1-2/turno con economía sana.
+      const needsCity = (g.turn >= 9 && (m.newCitiesTotal == null || m.newCitiesTotal < 1)) ||
+        (g.turn >= 10 && m.cityPaceOk === false);
+      if (needsCity) ctx.cityFocus = true;
+    }
+    // Si va atrasado territorialmente pero economía sana, priorizar fundación útil.
+    ctx.settleFocus = st.economyHealthy && (st.behindLand || st.behindCity || (st.phase === 'opening' && !ctx.contact));
+
+    // 3) Control de gasto militar en contacto/push/ir por detrás.
+    ctx.recruitCapByPhaseB = null;
+    ctx.phaseBPush = !!st.pushAhead;
+    ctx.phaseBOpeningBehind = !!st.openingBehind;
+    const negNet = st.net.netFood < 0 || st.net.netGold < 0;
+    if (st.contactPush && (st.rivalAhead || st.behindPace || st.upkeepPressure || !st.economyHealthy)) {
+      // Evitar que coste/upkeep crezcan sin control o dejen netos negativos.
+      const pressured = st.upkeepPressure || negNet || st.deficitCritical;
+      // Mantener control principalmente cuando va por detrás en producción,
+      // hay presión real de upkeep/netos, o sostiene frente defensivo.
+      const holdsDefensiveFront = !!(ctx.chokeActive || (ctx.myBastions && ctx.myBastions.length) || ctx.siegeTarget != null || defend);
+      if (pressured) ctx.recruitCapByPhaseB = 1;
+      else if (st.rivalAhead && !st.economyHealthy) ctx.recruitCapByPhaseB = 1;
+      else if (st.rivalAhead && holdsDefensiveFront && st.upkeepPressure) ctx.recruitCapByPhaseB = 1;
+      // si va por detrás pero economía sana, no congelar; permitir reclutar lo sostenible.
+    }
+    // En push con ventaja territorial + productiva/valor y economía sana,
+    // relajar freno para concentrar fuerza y cerrar partidas.
+    if (st.pushAhead && !st.deficitCritical && !negNet) {
+      ctx.recruitCapByPhaseB = null;
+    }
+    // Opening: si va detrás de ritmo territorial, no frenar tropas de expansión
+    // cuando la economía es saneable (netos positivos y comida suficiente).
+    if (st.openingBehind && !st.deficitCritical && st.net.netFood > 0 && st.net.netGold > 0 && st.food >= 18) {
+      ctx.recruitCapByPhaseB = null;
+    }
+    if (defend && !st.deficitCritical) {
+      // en defensa no limitar agresivamente la respuesta mínima
+      if (ctx.recruitCapByPhaseB === 1 && (st.net.netFood >= 0 && st.net.netGold >= 0)) ctx.recruitCapByPhaseB = Math.max(1, ctx.recruitCapByPhaseB);
+    }
+  }
+
+  // Objetivo dinámico de ejército, territorio y expansión a partir del perfil
+  // espacial del mapa. No hay reglas por mapa concreto: se usan los buckets del
+  // perfil (tamaño, riqueza, agua), los ingresos actuales y la fase de partida.
+  // La expansión sube si vamos por detrás del objetivo territorial y baja si
+  // conviene consolidar o defender.
+  function mapPlan(g, me, ctx) {
+    const mp = ctx.mapProfile;
+    if (!mp || !mp.ok) return { army: 0, territory: 0, expand: 1 };
+    const inc = ctx.income || {};
+    const income = Math.max(0, inc.food || 0) + Math.max(0, inc.gold || 0);
+    const factions = Math.max(2, mp.factions || (g.f && g.f.length) || 2);
+    const landPerFaction = Math.max(1, (mp.land || 0) / factions);
+
+    // Capacidad del mapa (terreno por facción) y de la economía actual. En la
+    // apertura pesa más el terreno disponible; según avanza la partida, los
+    // ingresos reales mandan más.
+    const landCapacity = 4 + Math.sqrt(landPerFaction) * 0.75;
+    const economyCapacity = 4 + income / 9;
+    const blend = clamp(0.72 - Math.max(0, g.turn - 10) * 0.009, 0.45, 0.72);
+    const phase = g.turn <= 10 ? 0.85 : g.turn <= 30 ? 1.0 : 1.12;
+    const richness = [0.86, 0.94, 1.04, 1.14][Math.min(3, mp.richBucket || 0)];
+    const water = [1.0, 0.96, 0.84][Math.min(2, mp.waterBucket || 0)];
+    const threat = ctx.stance === 'defend' ? 2 : ctx.threatened ? 1 : 0;
+    let army = Math.round((landCapacity * blend + economyCapacity * (1 - blend)) *
+      phase * richness * water) + threat;
+    // Sin rival vivo no hace falta sobredimensionar el ejército. Ojo: que no
+    // haya enemigo elegido no significa que no queden rivales; una tregua
+    // diplomática también deja ctx.enemy a null y antes congelaba el ejército.
+    let rivals = 0;
+    for (let k = 0; k < g.f.length; k++) {
+      if (g.f[k] && g.f[k].alive && g.f[k].id !== me) rivals++;
+    }
+    if (!rivals) army = Math.min(army, 4 + Math.floor(g.turn / 5));
+    army = clamp(army, 4, 30);
+
+    // Objetivo territorial: fracción del terreno disponible por facción.
+    const share = g.turn <= 10 ? 0.40 : g.turn <= 30 ? 0.56 : 0.70;
+    const territory = Math.max(4, Math.round(landPerFaction * share *
+      (0.94 + (mp.richBucket || 0) * 0.03)));
+
+    // El sesgo de expansión modula el valor de ocupar tierra neutral. Sólo
+    // acelera cuando vamos por detrás del objetivo territorial; nunca frena
+    // por debajo de 1 salvo que toque defender. Así el perfil del mapa no
+    // anula el sesgo aprendido de las partidas reales.
+    let expand = 1;
+    if (mp.waterBucket >= 2) expand += 0.02;   // islas: la tierra firme escasea
+    const ratio = ctx.ownedLand / Math.max(1, territory);
+    if (ratio < 0.95) expand += (0.95 - ratio) * 0.22;
+    if (ctx.stance === 'defend' || ctx.threatened) expand -= 0.04;
+    expand = clamp(expand, 0.96, 1.14);
+    return { army, territory, expand };
+  }
+
+  // =====================================================================
+  // 4b. Medición de ritmo (Fase A)
+  // =====================================================================
+  // Estas funciones solo leen estado y construyen `ctx.metrics`. No cambian
+  // ninguna puntuación, reclutamiento, construcción ni decisión de la IA.
+  const timelineRow = (g, t) => {
+    const tl = g && g.timeline;
+    if (!Array.isArray(tl)) return null;
+    for (let i = tl.length - 1; i >= 0; i--) {
+      if (tl[i] && tl[i].t === t) return tl[i];
+    }
+    return null;
+  };
+
+  const firstTimelineRow = g => {
+    const tl = g && g.timeline;
+    if (!Array.isArray(tl)) return null;
+    let first = null;
+    for (const row of tl) {
+      if (!row || typeof row.t !== 'number') continue;
+      if (!first || row.t < first.t) first = row;
+    }
+    return first;
+  };
+
+  const previousTimelineRow = (g, turn) => {
+    const tl = g && g.timeline;
+    if (!Array.isArray(tl)) return null;
+    let best = null;
+    for (const row of tl) {
+      if (!row || row.t >= turn) continue;
+      if (!best || row.t > best.t) best = row;
+    }
+    return best;
+  };
+
+  const factionCellCounts = g => {
+    const land = [], cities = [];
+    for (const c of (g.cells || [])) {
+      if (!c || !(c.o >= 0)) continue;
+      if (c.t !== T.MAR) land[c.o] = (land[c.o] || 0) + 1;
+      if (c.b === B.CIUDAD) cities[c.o] = (cities[c.o] || 0) + 1;
+    }
+    return { land, cities };
+  };
+
+  const armyUpkeepOf = (g, f) => {
+    if (!f) return { food: 0, gold: 0 };
+    return {
+      food: HF.upkeepOf ? HF.upkeepOf(g, f, 'up', null) : 0,
+      gold: HF.upkeepOf ? HF.upkeepOf(g, f, 'upGold', null) : 0
+    };
+  };
+
+  const armyCostOf = (g, f) => {
+    const out = { gold: 0, food: 0, wood: 0, units: 0 };
+    if (!f) return out;
+    for (const c of (g.cells || [])) {
+      if (!c || !c.u || c.u.owner !== f.id) continue;
+      const list = c.u.cargo ? [c.u, c.u.cargo] : [c.u];
+      for (const u of list) {
+        if (!u || !HF.UNITS[u.type]) continue;
+        const cost = HF.recruitCost
+          ? HF.recruitCost(g, f, u.type, u.tier || 1)
+          : (HF.UNITS[u.type].cost || {});
+        out.gold += cost.gold || 0;
+        out.food += cost.food || 0;
+        out.wood += cost.wood || 0;
+        out.units++;
+      }
+    }
+    return out;
+  };
+
+  const productionOf = net => {
+    const inc = (net && net.inc) || {};
+    return {
+      gross: { food: inc.food || 0, gold: inc.gold || 0, wood: inc.wood || 0 },
+      net: {
+        food: net ? (net.netFood || 0) : 0,
+        gold: net ? (net.netGold || 0) : 0,
+        wood: inc.wood || 0
+      }
+    };
+  };
+
+  const diffProd = (a, b) => ({
+    food: (a.food || 0) - (b.food || 0),
+    gold: (a.gold || 0) - (b.gold || 0),
+    wood: (a.wood || 0) - (b.wood || 0)
+  });
+
+  const ratioProd = (a, b) => {
+    const out = {};
+    for (const k of ['food', 'gold', 'wood']) out[k] = b[k] > 0 ? a[k] / b[k] : null;
+    return out;
+  };
+
+  const principalRival = (g, me, ctx, counts) => {
+    if (ctx.enemy != null && g.f[ctx.enemy] && g.f[ctx.enemy].alive) return ctx.enemy;
+    let best = null, bestPower = -1, bestLand = -1, bestCities = -1;
+    for (const f of g.f) {
+      if (!f || !f.alive || f.id === me) continue;
+      const power = ctx.powerByFaction[f.id] || 0;
+      const land = counts.land[f.id] || 0;
+      const cities = counts.cities[f.id] || 0;
+      if (best == null || power > bestPower ||
+          (power === bestPower && land > bestLand) ||
+          (power === bestPower && land === bestLand && cities > bestCities)) {
+        best = f.id;
+        bestPower = power;
+        bestLand = land;
+        bestCities = cities;
+      }
+    }
+    return best;
+  };
+
+  const phaseModeOf = (g, me, ctx) => {
+    let inEnemyLand = false;
+    for (const i of ctx.myUnits) {
+      const c = g.cells[i];
+      if (c && c.o >= 0 && c.o !== me) { inEnemyLand = true; break; }
+    }
+    // `frontierActive` también marca vecinos neutrales. Para la fase táctica
+    // solo cuenta el contacto real: frontera propia pegada a tierra enemiga.
+    let enemyFrontier = false;
+    const nb = grid(g).nb;
+    for (const c of g.cells) {
+      if (!c || c.o !== me || !ctx.frontier[c.i]) continue;
+      for (const j of (nb[c.i] || [])) {
+        const n = g.cells[j];
+        if (n && n.o >= 0 && n.o !== me) { enemyFrontier = true; break; }
+      }
+      if (enemyFrontier) break;
+    }
+    // Pisar tierra enemiga ya es avance ofensivo aunque el contacto formal
+    // (unidad rival cerca) aún no se haya registrado.
+    if (inEnemyLand) return 'push';
+    const contact = !!(ctx.contact || ctx.contactTurn != null || enemyFrontier);
+    if (!contact) return 'opening';
+    const consolidated = ctx.contactTurn != null && (g.turn - ctx.contactTurn) >= 2;
+    if (consolidated && ctx.warTarget != null) return 'push';
+    return 'contact';
+  };
+
+  function buildMetrics(g, me, ctx) {
+    const counts = factionCellCounts(g);
+    const ownLand = counts.land[me] || 0;
+    const rivalId = principalRival(g, me, ctx, counts);
+    const rival = rivalId != null ? g.f[rivalId] : null;
+    const rivalLand = rivalId != null ? (counts.land[rivalId] || 0) : 0;
+
+    // La fila `t` se graba al cerrar la ronda anterior, así que la referencia
+    // para medir el ritmo del último turno completo es la fila t-1.
+    const prev = previousTimelineRow(g, g.turn);
+    const initial = timelineRow(g, 1) || firstTimelineRow(g);
+    const prevLand = prev && Array.isArray(prev.land) ? prev.land[me] : null;
+    const landGainTurn = prevLand == null ? null : ownLand - prevLand;
+
+    const mp = ctx.mapProfile || {};
+    const sizeBucket = mp.sizeBucket || 0;
+    const factions = Math.max(2, mp.factions || (g.f && g.f.length) || 2);
+    // La apertura dura más en mapas grandes y menos con muchas facciones.
+    const openingWindow = Math.max(4, Math.min(14,
+      10 + sizeBucket * 2 - Math.max(0, factions - 2)));
+    let ownWheat = false;
+    for (const c of (g.cells || [])) {
+      if (c && c.o === me && c.res === HF.RES.TRIGO) { ownWheat = true; break; }
+    }
+    const hasWheat = ownWheat || (mp.nearWheat || 0) > 0 || (mp.wheat || 0) > 0;
+    // Curva de apertura: mínimo 3; 4 desde T3 con trigo; +1 por turno hasta T+1.
+    const wheatBase = g.turn >= 3 && hasWheat ? 4 : 3;
+    const curve = Math.max(3, Math.min(g.turn + 1, wheatBase + Math.max(0, g.turn - 3)));
+    const expectedLandGain = g.turn <= openingWindow ? curve : 0;
+
+    const ownCities = ctx.myCities.length;
+    const initialCities = initial && Array.isArray(initial.cities) ? initial.cities[me] : null;
+    const prevCities = prev && Array.isArray(prev.cities) ? prev.cities[me] : null;
+    const newCitiesTotal = initialCities == null ? null : ownCities - initialCities;
+    const citiesLastTurn = prevCities == null ? null : ownCities - prevCities;
+    const city7 = timelineRow(g, 7);
+    const citiesAt7 = city7 && Array.isArray(city7.cities) ? city7.cities[me] : null;
+    const newSince7 = citiesAt7 == null ? null : ownCities - citiesAt7;
+    const cityPaceSince7 = newSince7 == null || g.turn <= 7 ? null : newSince7 / (g.turn - 7);
+
+    const ownProd = productionOf(ctx.net);
+    const rivalNet = rival && HF.preview ? HF.preview(g, rival, null) : null;
+    const rivalProd = productionOf(rivalNet);
+    const gapProd = {
+      own: ownProd,
+      rival: rivalProd,
+      diff: {
+        gross: diffProd(ownProd.gross, rivalProd.gross),
+        net: diffProd(ownProd.net, rivalProd.net)
+      },
+      ratio: {
+        gross: ratioProd(ownProd.gross, rivalProd.gross),
+        net: ratioProd(ownProd.net, rivalProd.net)
+      }
+    };
+
+    const ownArmyUpkeep = armyUpkeepOf(g, ctx.f);
+    const rivalArmyUpkeep = armyUpkeepOf(g, rival);
+    const ownArmyCost = armyCostOf(g, ctx.f);
+    const rivalArmyCost = armyCostOf(g, rival);
+    const phaseMode = phaseModeOf(g, me, ctx);
+
+    return {
+      phaseMode,
+      turn: g.turn,
+      rivalId,
+      rivalName: rival ? rival.name : null,
+      landGainTurn,
+      expectedLandGain,
+      landGainVsExpected: landGainTurn != null && expectedLandGain > 0 ? landGainTurn - expectedLandGain : null,
+      landPaceOk: landGainTurn != null && expectedLandGain > 0 ? landGainTurn >= expectedLandGain : null,
+      openingWindow,
+      openingActive: phaseMode === 'opening' && g.turn <= openingWindow,
+      newCitiesTotal,
+      citiesLastTurn,
+      citiesAtLastTurn: prevCities,
+      cityMilestoneMet: newCitiesTotal == null || g.turn < 7 ? null : newCitiesTotal >= 1,
+      cityPaceOk: citiesLastTurn == null || g.turn <= 7 ? null : (citiesLastTurn >= 1 && citiesLastTurn <= 2),
+      cityPaceSince7,
+      gapLand: {
+        own: ownLand,
+        rival: rivalLand,
+        diff: ownLand - rivalLand,
+        ratio: rivalLand > 0 ? ownLand / rivalLand : null
+      },
+      gapProd,
+      ownArmyUpkeep,
+      rivalArmyUpkeep,
+      armyUpkeepDelta: {
+        food: ownArmyUpkeep.food - rivalArmyUpkeep.food,
+        gold: ownArmyUpkeep.gold - rivalArmyUpkeep.gold
+      },
+      ownArmyCost,
+      rivalArmyCost,
+      armyCostDelta: {
+        gold: ownArmyCost.gold - rivalArmyCost.gold,
+        food: ownArmyCost.food - rivalArmyCost.food,
+        wood: ownArmyCost.wood - rivalArmyCost.wood
+      },
+      contact: {
+        active: !!ctx.contact,
+        turn: ctx.contactTurn,
+        frontier: !!ctx.frontierActive
+      },
+      land: {
+        own: ownLand,
+        rival: rivalLand,
+        previous: prevLand
+      },
+      cities: {
+        own: ownCities,
+        rival: rivalId != null ? (counts.cities[rivalId] || 0) : 0,
+        initial: initialCities,
+        previous: prevCities
+      }
+    };
+  }
+
   function analyze(g, me) {
     const f = g.f[me];
     const gr = grid(g);
@@ -620,8 +1042,12 @@
 
     const myComps = new Set(), myUnits = [], enemyUnits = [], myShips = [], enemyShips = [];
     const mySettles = [], myCities = [], enemySettles = [], enemyCities = [];
+    let ownedLand = 0;
     eachCell(g, (c, i) => {
-      if (c.o === me) myComps.add(comp[i]);
+      if (c.o === me) {
+        myComps.add(comp[i]);
+        if (c.t !== T.MAR) ownedLand++;
+      }
       if (c.u) {
         if (c.u.owner === me) { myUnits.push(i); if (c.u.type === 'BAR') myShips.push(i); }
         else { enemyUnits.push(i); if (c.u.type === 'BAR') enemyShips.push(i); }
@@ -659,11 +1085,12 @@
     const ctx = {
       g, me, f, comp, df, waterDist, coastDist, threat, net, income, scarceRes,
       myComps, myUnits, enemyUnits, myShips, enemyShips,
-      mySettles, myCities, enemySettles, enemyCities,
+      mySettles, myCities, enemySettles, enemyCities, ownedLand,
       myPower, enemyPower,
       powerByFaction,
       capital: null, enemy: null, stance: 'expand', guard: null, siegeTarget: null,
       threatened: false, frontierActive: false, exposedCities: false,
+      mapProfile: null, armyTarget: 0, territoryTarget: 0, expandBias: 1,
       storm: new Uint8Array(g.cells.length), stormNext: new Uint8Array(g.cells.length),
       trees: new Uint8Array(g.cells.length), frontier: new Uint8Array(g.cells.length),
       cutCache: Object.create(null), cutDetail: Object.create(null), raid: Object.create(null),
@@ -740,6 +1167,18 @@
       const targetPower = powerByFaction[ctx.enemy] || 0;
       ctx.stance = myPower < targetPower * 0.8 ? 'defend' : 'attack';
     }
+
+    // Fase 3: perfil espacial del mapa y objetivos dinámicos. Se calcula una
+    // sola vez por partida/asiento (HF.aiMapProfile cachea el resultado).
+    try {
+      if (HF.aiMapProfile) {
+        ctx.mapProfile = HF.aiMapProfile(g, me);
+        const plan = mapPlan(g, me, ctx);
+        ctx.armyTarget = plan.army;
+        ctx.territoryTarget = plan.territory;
+        ctx.expandBias = plan.expand;
+      }
+    } catch (e) { fail('mapa', e); }
 
     // Raids de corte: una unidad barata puede sacrificarse para romper el
     // cordón logístico rival. Se calcula antes del plan naval para que también
@@ -825,6 +1264,11 @@
     try { ctx.naval = navalPlan(g, me, ctx); } catch (e) { fail('navalPlan', e); ctx.naval = emptyNaval(); }
     try { computeChoke(g, me, ctx); } catch (e) { fail('choke', e); ctx.choke = new Uint8Array(g.cells.length); ctx.chokeActive = false; }
     try { ctx.guard = buildGuardMap(g, me, ctx); } catch (e) { fail('guard', e); ctx.guard = Object.create(null); }
+    // Fase A: medición de ritmo. Se calcula al final para tener ya el rival,
+    // el contacto, el plan de mapa y las guarniciones. Solo lectura.
+    try { ctx.metrics = buildMetrics(g, me, ctx); } catch (e) { fail('metrics', e); ctx.metrics = null; }
+    // Fase B: reacción estratégica moderada basada en métricas (no altera Fase A).
+    try { applyPhaseB(g, me, ctx); } catch (e) { fail('phaseB', e); }
     return ctx;
   }
 
@@ -1293,7 +1737,7 @@
     let s = (fromDf - toDf) * 6;
     if (toDf >= fromDf) s -= 3;
     if (t.o === me) s += 3;
-    else if (t.o === -1) s += 6 + (t.res ? 3 : 0);
+    else if (t.o === -1) s += (6 + (t.res ? 3 : 0)) * (ctx.expandBias || 1);
     else s -= 8;
 
     const raid = ctx.raid && ctx.raid[ci];
@@ -1357,6 +1801,16 @@
       if (coastNeighbor(g, to) >= 0) s += 10;
     }
     if (ctx.naval && ctx.naval.stranded && ctx.naval.stranded.has(ci) && coastNeighbor(g, to) >= 0) s += 25;
+    // Cruce de río: una unidad terrestre que acabe en RIO sin cruce viable (puente
+    // del mismo turno o ingeniero cercano) queda varada e inútil. No se acerca a
+    // una casilla de río a menos que haya puente ya construido o un ENG propio en
+    // la casilla de destino/vecina que pueda tender puente este turno.
+    if (t.t === T.RIO && !t.br && u.type !== 'ENG') {
+      const engNear = countAdjacent(g, to, x => x.u && x.u.owner === me && x.u.type === 'ENG') > 0;
+      const bridgeOpt = HF.options(g, to) && HF.options(g, to).get(to) &&
+        (HF.options(g, to).get(to).k === 'bridge' || (HF.options(g, to).get(to).alt || []).some(a => a.k === 'bridge'));
+      if (!engNear && !bridgeOpt) s -= 40;   // cruce sin salida: evitar quedar varada
+    }
     // Incursión de corte: la unidad asignada se dirige al punto logístico
     // aunque el camino esté caliente. El sacrificio puede valer la guerra.
     if (raid) {
@@ -1376,6 +1830,20 @@
         if (goal) s += (HEX(c, goal) - HEX(t, goal)) * 3.2;
       }
     }
+    // Fase B (contacto/push, brecha): sostener línea, bases duras y economía;
+    // concentrar arqueros/asedio en la ruptura sin abandonar la cobertura.
+    const stB = ctx.phaseB;
+    if (stB && (stB.contactPush || stB.behindPace || stB.rivalAhead)) {
+      if (ctx.guard && ctx.guard[to]) s += 2;
+      if (t.o === me && (isSettle(t.b) || ctx.frontier[to])) s += 2;
+      if (c.b === B.BASTION || c.b === B.CIUDAD) s += ctx.threatened ? 3 : 1;
+      if (u.type === 'ARC' && ctx.siegeTarget != null && HEX(c, g.cells[ctx.siegeTarget]) <= 3) s += 2;
+      if (stB.upkeepPressure && (u.type === 'CAB' || u.type === 'SIE') && !ctx.threatened) s -= 2;
+    }
+    // IA-Learning: sesgo probabilístico basado en partidas ganadas/perdidas.
+    // Las acciones de movimiento/ataque comparten la firma 'move' del replay;
+    // el tipo de acción (atk/shoot/siege...) viaja como extra.
+    if (HF.aiBiasFor) s *= HF.aiBiasFor(g, me, 'move', ci, to, null);
     return s;
   }
 
@@ -1396,13 +1864,43 @@
       if (g.turn <= 10) s += 4;                 // fase de expansión temprana
       if (u.type === 'ARC') s -= 5;
       if (countAdjacent(g, to, x => x.o === me) > 0) s += 4;
+      // Fase 3: el valor de expandirse se ajusta al perfil del mapa y a cuánto
+      // nos falta para el objetivo territorial.
+      s *= (ctx.expandBias || 1);
+      // Fase B: apertura/pre-contacto - si va detrás de ritmo/territorio y no hay
+      // amenaza letal ni déficit crítico, inclinarse a casillas útiles.
+      const stB = ctx.phaseB;
+      const behindOpen = !!(stB && stB.behindLand && !stB.deficitCritical && !ctx.threatened && (stB.phase === 'opening' || !stB.contactPush));
+      if (behindOpen) {
+        if (t.res === HF.RES.TRIGO) s += 8;
+        else if (t.res === HF.RES.ORO || t.res === HF.RES.MADERA) s += 5;
+        else if (t.b === B.ARBOL || t.res === HF.RES.PIEDRA) s += 2;
+        else if (!t.res && t.b !== B.PUEBLO) s += 0; // vacía: sin bonus
+        // evitar capturas sin ganancia o mal cubiertas
+        if (!t.res && t.b !== B.PUEBLO && t.b !== B.ARBOL) s -= 3;
+        if (ctx.threat.danger[to] > 1 && countAdjacent(g, to, x => x.u && x.u.owner === me) < 1) s -= 8;
+      } else if (stB && stB.contactPush && stB.upkeepPressure) {
+        // En presión económica, no gastar movimientos en capturas vacías mal cubiertas.
+        if (!t.res && t.b !== B.PUEBLO && t.b !== B.ARBOL && ctx.threat.danger[to] > 0) s -= 4;
+      }
       s += safetyPenalty(g, ctx, to, u, 0.8);
+      // Evitar movimiento/captura mal cubierta en general cuando no aporta.
+      if (!t.res && t.b !== B.PUEBLO && t.b !== B.ARBOL && ctx.threat.danger[to] > 2) s -= 6;
       return s;
     }
     let s = 10;
     if (t.u) s += 16 + t.u.tier * 7;    if (t.b === B.CIUDAD) s += 100;
     else if (t.b === B.BASTION) s += 34;
     else if (t.b === B.PUEBLO) s += 30;
+    // No quemar tropas en bastión enemigo fortificado sin fuerza de ruptura:
+    // si la defensa del bastión supera el ataque de la unidad y no hay asedio
+    // ni fusible cercano, el ataque es suicida. Buscar flanco o esperado.
+    if (t.b === B.BASTION && t.o !== me) {
+      const defB = cellDefense(g, to, t.u || null);
+      const atkU = attackPowerOf(g, u, t, ci);
+      const siegeNear = countAdjacent(g, to, x => x.u && x.u.owner === me && x.u.type === 'SIE') > 0;
+      if (atkU <= defB && !siegeNear && u.type !== 'SIE') s -= 60;
+    }
     else if (t.b === B.CAMPAMENTO) s += 12;
     if (t.res) s += 4;
     if (t.o >= 0 && t.sup) s += 6;
@@ -1438,6 +1936,18 @@
       if (cut >= 40 || raid || s > 70) s -= 12;
       else s -= (55 + 5 * dng);
     }
+    // Fase B (contacto/push, brecha): priorizar cortes, líneas enemigas,
+    // rupturas/flancos y sostén de posiciones duras sin disparar el gasto.
+    const stB = ctx.phaseB;
+    if (stB && (stB.contactPush || stB.behindPace || stB.rivalAhead)) {
+      if (cut) s += Math.min(10, cut * 0.4);
+      if (ctx.offensive && ctx.warTarget === to) s += 5;
+      if (t.b === B.CIUDAD || t.b === B.BASTION) s += 3;
+      if (ctx.frontier[to] && t.o !== me && t.o >= 0) s += 3;   // flanco/línea abierta
+      if (stB.upkeepPressure && !(t.b === B.CIUDAD || t.b === B.BASTION)) s -= 3;
+    }
+    // IA-Learning: sesgo probabilístico basado en partidas ganadas/perdidas.
+    if (HF.aiBiasFor) s *= HF.aiBiasFor(g, me, 'move', ci, to, 'atk');
     return s;
   }
 
@@ -1454,6 +1964,15 @@
     const here = g.cells[ci];
     if ((ctx.guard && ctx.guard[ci]) || coverScore(here) >= 10) s += 8;
     if (u.type === 'ARC') s += 4;
+    const stB = ctx.phaseB;
+    if (stB && (stB.contactPush || stB.behindPace || stB.rivalAhead)) {
+      // Apoyo de arqueros concentrado en rupturas/flancos y posiciones duras.
+      if ((ctx.guard && ctx.guard[ci]) || here.b === B.BASTION || here.b === B.CIUDAD) s += 4;
+      if (ctx.siegeTarget != null && HEX(here, g.cells[ctx.siegeTarget]) <= 3) s += 4;
+      if (ctx.frontier[to]) s += 3;
+      if (stB.upkeepPressure && !(t.b === B.CIUDAD || t.b === B.BASTION)) s -= 2;
+    }
+    if (HF.aiBiasFor) s *= HF.aiBiasFor(g, me, 'move', ci, to, 'shoot');
     return s;
   }
 
@@ -1467,6 +1986,7 @@
     // La catapulta/asedio golpea desde la distancia: no abandona la cobertura.
     const here = g.cells[ci];
     if ((ctx.guard && ctx.guard[ci]) || coverScore(here) >= 10) s += 8;
+    if (HF.aiBiasFor) s *= HF.aiBiasFor(g, me, 'move', ci, to, 'siege');
     return s;
   }
 
@@ -1482,6 +2002,7 @@
     else if (wood > 120) s -= 6;
     if (ctx.naval && ctx.naval.loadCells && ctx.naval.loadCells.has(ci)) s -= 12;
     s += safetyPenalty(g, ctx, to, u, 0.8);
+    if (HF.aiBiasFor) s *= HF.aiBiasFor(g, me, 'move', ci, to, 'chop');
     return s;
   }
 
@@ -1518,6 +2039,9 @@
     }
     if (!pressed) return -5;
     if (!isSettle(t.b) && !isSettle(g.cells[ci].b)) return -5;
+    // IA-Learning: si el historial muestra que fusionar unidades funciona,
+    // aumentar la puntuación de fusión.
+    if (HF.aiBiasFor) return 12 * HF.aiBiasFor(g, me, 'move', ci, to, 'fuse');
     return 12;
   }
 
@@ -1531,6 +2055,15 @@
     if (ctx.guard && ctx.guard[ci] && (c.b === B.BASTION || c.b === B.CIUDAD)) s += 8;
     if (u.type === 'ARC' || u.type === 'SIE') s += 3;
     if (ctx.trees[ci]) s -= 8;
+    // Supervivencia: concentrar unidades dispersas frente a emergencia. Si hay
+    // varias unidades amigas vecinas y el frente está bajo cerco, quedarse junto
+    // a ellas vale más que avanzar en solitario.
+    const emergency = !!ctx.threatened && ctx.capital && (ctx.threat.danger[ctx.capital.i] || 0) >= 8;
+    if (emergency) {
+      const friends = countAdjacent(g, ci, x => x.u && x.u.owner === me);
+      if (friends >= 2) s += 12;   // núcleo defensivo: no fragmentar el ejército
+      else if (friends === 0) s -= 6;  // unidad aislada en zona de cerco: riesgo
+    }
     return s;
   }
 
@@ -1712,6 +2245,16 @@
     if (coastNeighbor(g, ci) >= 0) s += 2;
     if (ctx.frontier[ci]) s += 2;
     if (ctx.threat.danger[ci] > 0) s -= Math.min(8, ctx.threat.danger[ci] * 2);
+    // Fase B: cuando economía sana y ritmo urbano/territorial atrasado, preferir
+    // trigo -> madera/oro para asentamientos/campamentos.
+    const st = ctx.phaseB;
+    if (st && st.economyHealthy && (st.behindLand || st.behindCity || ctx.settleFocus || ctx.cityFocus)) {
+      if (c.res === HF.RES.TRIGO) s += 7;
+      else if (c.res === HF.RES.MADERA || c.res === HF.RES.ORO) s += 4;
+      else if (c.res === HF.RES.PIEDRA) s += 1;
+      // bonus leve por trigo adyacente ya contado, no duplicar en exceso
+      if (countAdjacent(g, ci, x => x.res === HF.RES.TRIGO) > 0) s += 2;
+    }
     return s;
   }
 
@@ -1844,6 +2387,9 @@
     const rich = wood > 110 && food > 55;
     const maxBuilds = navyNeed ? 1 : (g.difficulty === 'easy' ? 1 : (rich ? 2 : 1));
     let builds = 0;
+    const st = ctx.phaseB || phaseBState(g, me, ctx);
+    const cityFocus = !!ctx.cityFocus || (st.economyHealthy && st.behindCity && g.turn >= 9 && ((st.m && st.m.newCitiesTotal == null) || (st.m && st.m.newCitiesTotal < 1)));
+    const settleFocus = !!ctx.settleFocus || (st.economyHealthy && (st.behindLand || st.behindCity));
     if (!ctx.builtThisTurn) ctx.builtThisTurn = new Set();
     const tryBuild = (b, ci, extraOther, emergency) => {
       if (builds >= maxBuilds || ci == null || ci < 0 || ctx.builtThisTurn.has(ci)) return false;
@@ -1870,7 +2416,11 @@
     //    flota: si el humano puede cruzar por tierra, no hay colonia que valga.
     if (ctx.chokeActive && ctx.chokeReady && (ctx.myBastions || []).length < ctx.maxBastions && wood >= 30 && food >= 20 && gold >= 20) {
       const b = bestCandidate(g, me, ctx, B.BASTION, ci => ctx.choke[ci] ? bastionSpotScore(g, me, ctx, ci) + 40 : -1000);
-      if (b && ctx.choke[b.ci] && b.score > 0) tryBuild(B.BASTION, b.ci, 0, !!ctx.threatened);
+      // IA-Learning: si el historial muestra que construir bastiones en cuellos
+      // de botella funciona, ser más agresivo.
+      const buildBias = HF.aiLearn ? HF.aiLearn.getBuildBias(g, f, 'BASTION') : 1.0;
+      const threshold = buildBias > 1.0 ? -5 : 0;
+      if (b && ctx.choke[b.ci] && b.score >= threshold) tryBuild(B.BASTION, b.ci, 0, !!ctx.threatened);
     }
 
     // 0b. Flota: si no hay ninguna casilla de agua junto a un asentamiento,
@@ -1889,10 +2439,21 @@
         }
         return best;
       };
-      let best = pickPort(B.BASTION);
-      if (best != null && tryBuild(B.BASTION, best)) return;
-      best = pickPort(B.PUEBLO);
-      if (best != null) tryBuild(B.PUEBLO, best);
+      // IA-Learning: si el historial muestra que construir puertos funciona,
+      // priorizar el tipo que más ha dado resultado.
+      const buildBiasBar = HF.aiLearn ? HF.aiLearn.getBuildBias(g, f, 'BASTION') : 1.0;
+      const buildBiasPue = HF.aiLearn ? HF.aiLearn.getBuildBias(g, f, 'PUEBLO') : 1.0;
+      if (buildBiasBar >= buildBiasPue) {
+        let best = pickPort(B.BASTION);
+        if (best != null && tryBuild(B.BASTION, best)) return;
+        best = pickPort(B.PUEBLO);
+        if (best != null) tryBuild(B.PUEBLO, best);
+      } else {
+        let best = pickPort(B.PUEBLO);
+        if (best != null && tryBuild(B.PUEBLO, best)) return;
+        best = pickPort(B.BASTION);
+        if (best != null && tryBuild(B.BASTION, best)) return;
+      }
       return;
     }
 
@@ -1903,19 +2464,25 @@
     // 2. Defensa urgente: bastión junto a una ciudad amenazada sin fortaleza.
     if ((ctx.stance === 'defend' || ctx.threatened) && (ctx.myBastions || []).length < ctx.maxBastions + 1) {
       const b = bestCandidate(g, me, ctx, B.BASTION, ci => bastionSpotScore(g, me, ctx, ci));
-      if (b && b.score >= 10 && wood >= 30) tryBuild(B.BASTION, b.ci, 0, true);
+      // IA-Learning: si el historial muestra que construir bastiones funciona,
+      // bajar el umbral de puntuación.
+      const buildBias = HF.aiLearn ? HF.aiLearn.getBuildBias(g, f, 'BASTION') : 1.0;
+      const threshold = buildBias > 1.0 ? 8 : 10;
+      if (b && b.score >= threshold && wood >= 30) tryBuild(B.BASTION, b.ci, 0, true);
     }
 
     // 3. Pueblo de producción cerca del frente: a partir del turno 7 las
     //    unidades ya salen lejos de la capital; un pueblo junto a un recurso
-    //    escaso acerca el reclutamiento y consolida la frontera. No es un
-    //    bastión: se construye por economía/expansión, no por defensa.
-    if (g.turn >= 7 && ctx.frontierActive && !ctx.threatened && !navyNeed) {
+    //    escaso acerca el reclutamiento y consolida la frontera.
+    // Fase B: si ritmo urbano/territorial va retrasado y economía sana, priorizar
+    // fundar asentamiento útil (trigo -> madera/oro) antes que reclutamiento extra.
+    if ((g.turn >= 7 && (ctx.frontierActive || settleFocus) && !ctx.threatened && !navyNeed) || (settleFocus && !ctx.threatened && !navyNeed && g.turn >= 5)) {
       const p = bestCandidate(g, me, ctx, B.PUEBLO, ci => {
         const c = g.cells[ci];
         if (isSettle(c.b)) return -100;
         let s = settleSpotScore(g, me, ctx, ci);
         if (ctx.frontier[ci]) s += 4;
+        // Lejos de la capital (reclutamiento adelantado) pero no en tierra de nadie.
         let nearOwn = BIG;
         for (const si of ctx.mySettles) nearOwn = Math.min(nearOwn, HEX(c, g.cells[si]));
         if (nearOwn < 4) s -= 10;
@@ -1923,9 +2490,25 @@
         for (const ui of ctx.enemyUnits) foe = Math.min(foe, HEX(c, g.cells[ui]));
         if (foe >= 3 && foe <= 10) s += 4;
         else if (foe > 10) s -= 3;
+        if (settleFocus) {
+          if (c.res === HF.RES.TRIGO) s += 8;
+          else if (c.res === HF.RES.ORO || c.res === HF.RES.MADERA) s += 5;
+          else if (c.res === HF.RES.PIEDRA) s += 2;
+          if (countAdjacent(g, ci, x => x.res === HF.RES.TRIGO) > 0) s += 3;
+          if (st.behindLand) s += 2;
+        }
         return s;
       });
-      if (p && p.score >= 12 && wood >= 25 && food >= 25 && gold >= 20) tryBuild(B.PUEBLO, p.ci);
+      // IA-Learning: si el historial muestra que construir pueblos funciona,
+      // bajar el umbral de puntuación requerido.
+      const buildBias = HF.aiLearn ? HF.aiLearn.getBuildBias(g, f, 'PUEBLO') : 1.0;
+      const threshold = settleFocus ? (buildBias > 1.0 ? 8 : 10) : (buildBias > 1.0 ? 10 : 12);
+      const reserveOk = (f.food || 0) >= 32 && (f.gold || 0) >= 28 && (f.wood || 0) >= 30;
+      if (p && p.score >= threshold && wood >= 25 && food >= 25 && gold >= 20 && (!settleFocus || reserveOk || net.netFood > 1)) {
+        // Marca asentamiento fundado para telemetría, pero no debe frenar
+        // expansión en opening cuando la economía es sana (regla calibración).
+        if (tryBuild(B.PUEBLO, p.ci) && settleFocus) ctx._phaseBSettled = true;
+      }
     }
 
     // 4. Calzadas: conectan provincias, habilitan caravanas y aceleran marchas.
@@ -1943,7 +2526,11 @@
           scored.push({ ci, s });
         }
         scored.sort((a, b) => b.s - a.s);
-        for (let k = 0; k < scored.length && builds < maxBuilds; k++) tryBuild(B.CAMINO, scored[k].ci, 4);
+        // IA-Learning: si el historial muestra que construir calzadas funciona,
+        // permitir construir más por turno.
+        const buildBias = HF.aiLearn ? HF.aiLearn.getBuildBias(g, f, 'CAMINO') : 1.0;
+        const roadLimit = buildBias > 1.0 ? Math.min(maxBuilds + 1, 3) : maxBuilds;
+        for (let k = 0; k < scored.length && builds < roadLimit; k++) tryBuild(B.CAMINO, scored[k].ci, 4);
       }
     }
 
@@ -1960,10 +2547,34 @@
         if (c.b === B.CIUDAD) return -100;
         let s = settleSpotScore(g, me, ctx, ci) + 5;
         if (c.b === B.CAMPAMENTO || c.b === B.PUEBLO || c.b === B.BASTION) s += 6;
+        // Fase B: si ritmo urbano va retrasado y economía sana, favorecer casillas útiles.
+        if (cityFocus) {
+          if (c.res === HF.RES.TRIGO) s += 8;
+          else if (c.res === HF.RES.ORO || c.res === HF.RES.MADERA) s += 5;
+          if (countAdjacent(g, ci, x => x.res === HF.RES.TRIGO) > 0) s += 3;
+        }
         return s;
       });
+      // Ritmo urbano realista: T7 preparación (no forzar en déficit), T9 hito realista
+      // para la primera ciudad nueva; luego solo con netos positivos y reservas.
+      const reservesForCity = (f.food || 0) >= 72 && (f.gold || 0) >= 72 && (f.wood || 0) >= 72;
       const richCity = g.turn >= 7 && (f.gold || 0) > 100 && (f.food || 0) > 100 && (f.wood || 0) > 100;
-      if (!navyNeed && b && b.score > 0 && richCity && net.netFood > 0 && net.netGold > 0) tryBuild(B.CIUDAD, b.ci, 4);
+      // IA-Learning: si el historial muestra que construir ciudades funciona,
+      // relajar ligeramente los requisitos de riqueza.
+      const buildBias = HF.aiLearn ? HF.aiLearn.getBuildBias(g, f, 'CIUDAD') : 1.0;
+      const cityWealth = buildBias > 1.0 ? 70 : 100;
+      const firstCityDue = g.turn >= 9 && ((st.m.newCitiesTotal == null) || (st.m.newCitiesTotal < 1));
+      // Profundidad: priorizar segunda ciudad cuanto antes para no depender de una sola
+      // capital. Requisitos más laxos cuando aún no hay ciudad nueva fundada.
+      const hasNewCity = (st.m && st.m.newCitiesTotal != null && st.m.newCitiesTotal >= 1);
+      const canCityNow = !navyNeed && net.netFood > 0 && net.netGold > 0 &&
+        (g.turn >= 9 || (richCity && reservesForCity) || (!hasNewCity && g.turn >= 7 && reservesForCity));
+      const cityReady = firstCityDue ? (g.turn >= 9 && reservesForCity && net.netFood > 0 && net.netGold > 0) :
+        (!hasNewCity ? (g.turn >= 7 && reservesForCity && net.netFood > 0 && net.netGold > 0) : (richCity && reservesForCity));
+      if (b && b.score > 0 && canCityNow && cityReady) {
+        if ((f.gold || 0) > cityWealth && (f.food || 0) > cityWealth && (f.wood || 0) > cityWealth)
+          tryBuild(B.CIUDAD, b.ci, 4);
+      }
     }
   }
 
@@ -2005,9 +2616,25 @@
     // Madera para el siguiente proyecto si está escasa y el oro sobra.
     if ((s.wood || 0) < 18 && (s.gold || 0) > 55) buy('wood', 24 - (s.wood || 0), 4.5, spendReserve);
     // Préstamo de emergencia de la capital (10 turnos): último recurso.
+    // IA-Learning: si el historial muestra que pedir préstamos en esta situación
+    // funciona, ser más propenso a hacerlo.
     if (!f.loan && (s.food || 0) <= 0 && net.netFood < 0) {
-      try { HF.loan(g, cap.i); } catch (e) { fail('loan', e); }
+      const loanBias = HF.aiLearn ? HF.aiLearn.getLoanBias(g, f) : 1.0;
+      if (loanBias > 0.9) {
+        try { HF.loan(g, cap.i); } catch (e) { fail('loan', e); }
+      }
     }
+    // Respuesta de emergencia ante cerco o desventaja crítica: si la capital está
+    // bajo amenaza letal y el tesoro está vacío, usar crédito y comprar comida.
+    const capDanger = ctx.capital ? (ctx.threat.danger[ctx.capital.i] || 0) : 0;
+    const emergency = !!ctx.threatened && capDanger >= 8;
+    if (emergency && !f.loan && (s.gold || 0) < 40 && net.netGold < 0) {
+      const loanBias = HF.aiLearn ? HF.aiLearn.getLoanBias(g, f) : 1.0;
+      if (loanBias > 0.8) {
+        try { HF.loan(g, cap.i); } catch (e) { fail('loan.emergency', e); }
+      }
+    }
+    if (emergency && (s.gold || 0) >= 45 && buy('food', 20, 6, 0)) { /* granero de emergencia */ }
   }
 
   function chopPriority(g, me, ctx) {
@@ -2080,19 +2707,99 @@
     const inc = ctx.income || {};
     const navyNeed = !!(ctx.naval && ctx.naval.needTransport && ctx.myShips.length < ctx.naval.shipsWanted);
     let maxNew = g.difficulty === 'easy' ? 1 : HF.CFG.ai.recruitPerTurn;
+    // IA-Learning: sesgo de reclutamiento basado en partidas ganadas.
+    const recruitBias = HF.aiLearn ? HF.aiLearn.getRecruitBias(g, f) : 1.0;
+    const st = ctx.phaseB || phaseBState(g, me, ctx);
     if (navyNeed) maxNew = 1;
     if (net.netFood < 0) maxNew = Math.min(maxNew, 1);
     if (net.netFood < -8 || net.netGold < -8) maxNew = Math.min(maxNew, 1);
     // Reserva de comida: sin granero no se puede pagar el Asedio (30) ni
     // sostener un ejército grande. La IA antigua reclutaba 3/turno y acababa
     // con 0 comida y 18 unidades de N1.
+    // Referencia ritmo ganador: en opening atrasado con margen sano, no recortar
+    // reclutamiento/expansión por conservadurismo; mantener solo mínimos de seguridad.
+    const openingCatchUpEarly = !!(ctx.phaseBOpeningBehind && net.netFood > 0 && net.netGold > 0 && (f.food || 0) >= 18 && !st.deficitCritical && !f.deficit);
     if ((f.food || 0) < 10) maxNew = 0;
-    else if ((f.food || 0) < 28 && net.netFood < 4) maxNew = Math.min(maxNew, 1);
+    else if ((f.food || 0) < 28 && net.netFood < 4 && !openingCatchUpEarly) maxNew = Math.min(maxNew, 1);
     if (f.deficit && !ctx.threatened) maxNew = 0;
     const myUnits = countType(g, me, 'INF') + countType(g, me, 'ENG') + countType(g, me, 'ARC') +
       countType(g, me, 'CAB') + countType(g, me, 'SIE') + countType(g, me, 'BAR');
     const sustainable = Math.floor(((inc.food || 0) + (inc.gold || 0)) / 6) + 5;
-    if (myUnits > sustainable + 4) maxNew = Math.min(maxNew, 1);
+    // Fase 3: objetivo dinámico según tamaño/riqueza del mapa e ingresos. El
+    // objetivo del mapa actúa como suelo: en mapas grandes/ricos sube el techo
+    // por encima de lo que sostendría la economía actual, pero nunca recorta
+    // el ejército por debajo de lo que la economía ya mantiene. Así la política
+    // espacial no borra lo aprendido en las partidas reales.
+    const armyTarget = Math.max(sustainable, ctx.armyTarget || 0);
+    const overTarget = myUnits - armyTarget;
+    // Referencia "patrón ganador": si vamos detrás en ritmo territorial/tropas/producción
+    // o en opening con margen económico, no encoger ejército ni frenar expansión.
+    const openingCatchUp = !!(ctx.phaseBOpeningBehind && net.netFood > 0 && net.netGold > 0 && (f.food || 0) >= 18 && !st.deficitCritical);
+    const behindTroops = (ctx.enemyUnits && ctx.enemyUnits.length > myUnits + 1);
+    const behindCatchUp = (st.behindLand || st.rivalAhead || st.behindPace || (behindTroops && st.contactPush)) && net.netFood > 0 && net.netGold > 0 && !st.deficitCritical;
+    // "Margen": netos positivos y sin déficit crítico; no limitar reclutamiento/expansión.
+    const canPress = (openingCatchUp || (behindCatchUp && !(st.upkeepPressure && (net.netFood < 0 || net.netGold < 0)))) && !f.deficit;
+    if (!canPress) {
+      if (overTarget >= 6) maxNew = 0;
+      else if (overTarget >= 2) maxNew = Math.min(maxNew, 1);
+    }
+    // Aplicar sesgo: si el historial muestra que reclutar más funciona,
+    // permitir una unidad extra por turno (redondeo hacia arriba).
+    if (recruitBias > 1.0 && maxNew < 4) maxNew = Math.min(maxNew + 1, 4);
+    // El sesgo aprendido puede añadir una unidad sobre el objetivo, pero no
+    // disparar el ejército muy por encima de lo que el mapa/economía sostiene.
+    if (!canPress) {
+      if (overTarget >= 8) maxNew = 0;
+      else if (overTarget >= 4) maxNew = Math.min(maxNew, 1);
+    }
+
+    // Fase B: control de gasto en contact/push/ir por detrás. No congela por tregua;
+    // solo limita cuando el gasto pone netos en negativo o hay presión de upkeep.
+    // armyTarget sigue actuando como piso (ya aplicado arriba via sustainable).
+    const rivalsAlive = (g.f || []).some(o => o && o.alive && o.id !== me);
+    if (!rivalsAlive) {
+      // Invariante: el tope duro por "sin enemigos elegidos" solo aplica sin rivales vivos.
+      maxNew = 0;
+    } else {
+      const negNet = net.netFood < 0 || net.netGold < 0;
+      const behindOrContact = st.behindPace || st.rivalAhead || st.contactPush;
+      const healthyMargin = net.netFood > 0 && net.netGold > 0 && !st.deficitCritical;
+      const openingCatchUp = !!(ctx.phaseBOpeningBehind && healthyMargin && (f.food || 0) >= 18);
+      const pushCloseOut = !!(ctx.phaseBPush && healthyMargin);
+      // Control de gasto real: solo cuando hay presión de upkeep/netos negativos o déficit.
+      // No frenar en opening atrasado con margen sano (patrón ganador: expandir + tropas).
+      if (behindOrContact && (negNet || st.deficitCritical || (st.upkeepPressure && !healthyMargin)) && !pushCloseOut && !openingCatchUp && !(behindCatchUp && healthyMargin)) {
+        maxNew = Math.min(maxNew, 1);
+      }
+      // Si la economía está sana pero vamos retrasados, no gastar reclutamiento extra
+      // no urgente antes de consolidar asentamiento útil en este turno.
+      // EXCEPCIÓN (calibración): en opening retrasado territorialmente, no recortar
+      // reclutamiento por haber fundado asentamiento ni frenarlo si netos/comida ok;
+      // permitir capturas en paralelo. Tampoco frenar si vamos por detrás con margen
+      // real: hay que recuperar casillas/tropas (patrón ganador), no encoger.
+      if (ctx._phaseBSettled && st.behindPace && !ctx.threatened && !navyNeed && st.economyHealthy && !openingCatchUp && !pushCloseOut && !behindCatchUp) {
+        maxNew = Math.min(maxNew, 1);
+      }
+      // Aun con economía sana en contact/push, evitar crecer por encima del objetivo
+      // si el coste de ejército ya supera la producción de oro neta esperada.
+      // EXCEPCIÓN: en push con ventaja (territorio+prod/valor) y economía sana, relajar
+      // para concentrar fuerza y cerrar; mantener control si hay presión real/rezago.
+      // Si vamos por detrás en territorio/producción/tropas, no encoger el ejército:
+      // gastar menos = eficiencia en frentes defensivos, no renunciar a presionar.
+      if (st.contactPush && (st.m.ownArmyCost && st.m.ownArmyCost.gold || 0) > ((st.m.ownProd && st.m.ownProd.gross && st.m.ownProd.gross.gold || 0) + 20) && overTarget >= 0 && !pushCloseOut && !behindCatchUp) {
+        maxNew = Math.min(maxNew, 1);
+      }
+      // Opening catch-up: no frenar expansión por cap de fase si economía es saneable.
+      if (openingCatchUp || (behindCatchUp && !st.upkeepPressure)) {
+        if (typeof ctx.recruitCapByPhaseB === 'number') ctx.recruitCapByPhaseB = null;
+      }
+      // Archipiélago/agua: no penalizar reclutamiento naval ni transporte.
+      if (st.waterMap && (navyNeed || (ctx.naval && ctx.naval.needTransport))) {
+        maxNew = Math.max(maxNew, navyNeed ? 1 : maxNew);
+        if (typeof ctx.recruitCapByPhaseB === 'number') ctx.recruitCapByPhaseB = Math.max(ctx.recruitCapByPhaseB, 1);
+      }
+      if (typeof ctx.recruitCapByPhaseB === 'number') maxNew = Math.min(maxNew, ctx.recruitCapByPhaseB);
+    }
 
     let n = 0;
     const types = wantedTypes(g, me, ctx);
@@ -2139,6 +2846,10 @@
           }
           if (type === 'SIE' && ctx.enemyCities.length) s += 6;
           if (type === 'ARC') s += 2;
+          // IA-Learning: sesgo por tipo de unidad según historial de victorias.
+          // La firma usa el tipo como origen y la casilla como destino, igual
+          // que el replay ([3, tipo, casilla, provincia]).
+          if (HF.aiBiasFor) s *= HF.aiBiasFor(g, me, 'recruit', type, ci, comp, null);
           if (s > bs) { bs = s; best = { ci, comp }; }
         }
       });
@@ -2363,6 +3074,11 @@
   HF.aiPlay = function (g, me) {
     if (!g || g.over || !g.f || !g.f[me]) return;
     g.cur = me;
+    // Historial de acciones recientes: cada turno de IA empieza una secuencia
+    // nueva. No se reutiliza el turno anterior ni el de otra facción.
+    g._recentActions = [];
+    g._recentActionsAbs = [];
+    g._aiActionSeq = (g._aiActionSeq || 0) + 1;
     // FASE 0.5: diplomacia (aislada: nunca puede impedir jugar el turno).
     try { if (HF.aiDiplomacy) HF.aiDiplomacy(g, me); } catch (e) { fail('diplomacia', e); }
 
@@ -2432,6 +3148,8 @@
         build: HF.aiBuild || '?', turn: g.turn, me, stance: a.stance, enemy: a.enemy,
         vision: g.aiNoFog ? 'full' : 'normal',
         contactTurn: a.contactTurn, chokeReady: !!a.chokeReady,
+        phaseMode: a.metrics ? a.metrics.phaseMode : null,
+        metrics: a.metrics,
         resources: { gold: g.f[me].gold, food: g.f[me].food, wood: g.f[me].wood },
         net: a.net ? { food: a.net.netFood, gold: a.net.netGold } : null,
         territory: terr, units,
