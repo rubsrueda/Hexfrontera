@@ -1,9 +1,0 @@
-[
-  {"codigo":"movimiento","nombre_legible":"Movimiento y exploración","alcance":"tablero","descripcion":"Selección, ruta, bloqueo, niebla, peligro"},
-  {"codigo":"construccion","nombre_legible":"Construcción","alcance":"tablero","descripcion":"Bastión, ciudad, camino, elegibilidad de casilla"},
-  {"codigo":"reclutamiento","nombre_legible":"Reclutamiento","alcance":"tablero","descripcion":"Infantería, arquero, ingeniero, cupo y spawn"},
-  {"codigo":"combate","nombre_legible":"Combate","alcance":"tablero","descripcion":"Contacto enemigo, frente"},
-  {"codigo":"banca","nombre_legible":"Banca","alcance":"economía","descripcion":"Déficit, excedente e intercambios en provincia"},
-  {"codigo":"puertos","nombre_legible":"Envío entre puertos","alcance":"economía","descripcion":"Puerto origen/destino, excedente y ruta marítima"},
-  {"codigo":"veteranía","nombre_legible":"Veteranía","alcance":"turno","descripcion":"Evolución de tier"}
-]
