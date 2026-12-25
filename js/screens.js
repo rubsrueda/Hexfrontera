@@ -153,6 +153,26 @@
   // etiqueta fija arriba de la pantalla.
   // Botón "Saltar tutorial" en la parte superior, más pequeño.
   // No hay modales invasivos. Se puede saltar en cualquier momento.
+  let step = 0;
+  let progressEl = null;
+  let pollerRef = null;
+  let skipBtn = null;
+  let boardReady = false;
+  let startMyCells = 0;
+  let startMyUnits = 0;
+  let startMyBuildings = 0;
+  let prevTurn = 0;
+  let prevMyCells = 0;
+  let prevMyBuildings = 0;
+  let prevMyUnits = 0;
+  // Asiento del jugador humano (tutorial = seat 0, igual que game.js: `let P = g.mySeat || 0`).
+  // Se declara aquí para que el código del tutorial (findMyCity, findMyOwnCell, …) no falle.
+  let P = 0;
+  // Sistema de recursos del tutorial (TRIGO, ORO, MADERA) - mismo objeto que HF.RES
+  let RES = HF.RES;
+  // Helperes para el tutorial: obtienen la partida y tablero actuales.
+  function curG() { return HF.cur && HF.cur() ? HF.cur().g : null; }
+  function curBoard() { return HF.board; }
   HF.firstContact = function () {
     const settings = HF.settings ? HF.settings() : {};
     if (settings.showIntroCrawl === false) { HF.go('hub'); return; }
@@ -174,28 +194,19 @@
       return;
     }
 
-    // --- estado del tutorial -------------------------------------------------
-    let step = 0;
-    let boardReady = false;
-    let skipBtn = null;
-    let progressEl = null;
+    // NUEVO SISTEMA: tutorial-sugerencias.js maneja todo (se auto-inicializa en HF.startGame)
+    console.log('[firstContact] Juego iniciado, nuevo sistema de sugerencias activo');
 
-    // Seguimiento de estado para detectar acciones del jugador (no tiempo).
-    let prevMyCells = 0;          // celdas propias en el tick anterior
-    let prevMyBuildings = 0;      // edificios propios en el tick anterior
-    let prevMyUnits = 0;          // unidades propias en el tick anterior
-    let prevTurn = 0;             // turno en el tick anterior (para detectar cambio de turno)
-    let startMyCells = 0;
-    let startMyUnits = 0;
-    let startMyBuildings = 0;
+    // Desactivar hook del sistema antiguo
+    HF._tutorialForceAdvance = () => {};
 
-    const curG = () => HF.cur ? HF.cur().g : null;
-    const curBoard = () => HF.cur ? HF.cur().board : null;
-    const T = HF.T, RES = HF.RES;
-    const P = 0;
+    // NUEVO SISTEMA: tutorial-sugerencias.js maneja todo (se auto-inicializa en HF.startGame)
+    console.log('[firstContact] Juego iniciado, nuevo sistema de sugerencias activo');
+  };
 
-    // ---------- UI del tutorial (botón saltar + progreso) ----------
-    function buildTutorialUI() {
+  // ---------- UI del tutorial (botón saltar + progreso) ----------
+    // ELIMINADO: antiguo sistema de pasos desactivado
+    function buildTutorialUI_DEAD() {
       // Eliminar si ya existe
       const old = document.getElementById('hf-tutorial-ui');
       if (old) old.remove();
@@ -542,57 +553,7 @@
         prevTurn = g.turn;
       }
 
-      updateGuidance();
     }
-
-    // Poller principal: detecta acciones del jugador, no avanza por tiempo.
-    const pollerRef = setInterval(() => {
-      const g = curG();
-      if (!g) return;
-
-      // Detectar cambio de turno.
-      if (g.turn !== prevTurn) {
-        prevTurn = g.turn;
-      }
-
-      // Detectar nuevas celdas capturadas.
-      const curCells = myCellCount(g);
-      if (curCells > prevMyCells) prevMyCells = curCells;
-
-      // Detectar nuevos edificios.
-      const curBuildings = myBuildingCount(g);
-      if (curBuildings > prevMyBuildings) prevMyBuildings = curBuildings;
-
-      // Detectar nuevas unidades.
-      const curUnits = myUnitCount(g);
-      if (curUnits > prevMyUnits) prevMyUnits = curUnits;
-
-      if (g.over) {
-        clearInterval(pollerRef);
-        clearGuidance();
-        const ui = document.getElementById('hf-tutorial-ui');
-        if (ui) ui.remove();
-        const s = HF.settings ? HF.settings() : {};
-        s.showIntroCrawl = false;
-        HF.store.set('settings', s);
-        HF.store.del('session_first_contact');
-        HF.telemetry.reportEvent('partida_terminada', {
-          seed: spec.seed,
-          turn_end: g.turn,
-          result: g.over.won ? 'victoria' : 'derrota'
-        });
-        HF.go('hub');
-        return;
-      }
-
-      if (step < STEPS.length && checkStepCompletion()) {
-        advanceStep();
-      }
-    }, 400);
-
-    // Iniciar espera del board.
-    waitForBoard();
-  };
 
   // ---------- CÓDICE ----------
   const CODEX_TABS = ['CODEX_TAB_LAYERS', 'CODEX_TAB_COMBAT', 'CODEX_TAB_SUPPLY', 'CODEX_TAB_SETTLEMENTS', 'CODEX_TAB_CREDO'];
@@ -1072,6 +1033,7 @@
         const k = b.dataset.k;
         o[k] = k === 'n' ? +b.dataset.v : k === 'is_public' ? b.dataset.v === 'true' : b.dataset.v;
         o.seed = el.querySelector('#seed').value;
+        console.log('[screens] NUEVO JUEGO - seed:', o.seed, 'fog:', o.fog);
         draw();
       });
       el.querySelector('#go').onclick = () => {
@@ -1310,7 +1272,7 @@
           ${HF.LANGS.map(l => `<option value="${l.code}"${HF.lang() === l.code ? ' selected' : ''}>${l.flag} ${l.name}</option>`).join('')}
         </select></div>
       <div class="sec-card" id="loreCard">
-        <div class="row"><b class="grow">📖 Introducción</b><button data-k="showLoreIntro" class="${s.showLoreIntro ? 'sel' : ''}">${s.showLoreIntro ? HF.t('YES') : HF.t('NO')}</button></div>
+        <div class="row"><b class="grow">📖 Tutorial</b><button data-k="showLoreIntro" class="${s.showLoreIntro ? 'sel' : ''}">${s.showLoreIntro ? HF.t('YES') : HF.t('NO')}</button></div>
         <div class="dim small" style="margin-top:2px">Páginas de lore que explican el juego. Se muestran al abrir el juego, antes del menú, mientras no las desactives.</div>
         <button id="lorePreview" style="width:100%;margin-top:6px">▶ Ver la introducción ahora</button>
       </div>
@@ -1334,7 +1296,7 @@
     // Vista previa de la pantalla de introducción (especificacion_pantalla_lore.md).
     const lorePreview = el.querySelector('#lorePreview');
     if (lorePreview) lorePreview.onclick = () => {
-      if (!HF.LoreScreen) { HF.toast('Introducción no disponible'); return; }
+      if (!HF.LoreScreen) { HF.toast('Tutorial no disponible'); return; }
       HF.LoreScreen.show('imperio');
     };
     const efDiag = el.querySelector('#efDiag');

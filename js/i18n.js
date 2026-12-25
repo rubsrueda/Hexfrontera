@@ -434,7 +434,7 @@
       TOAST_REPLAY_NOT_CONFIGURED: 'Repeticiones no configuradas: ejecuta el SQL de replay_code',
       TOAST_PLAYER_NO_REPLAY: 'Este jugador no compartió su repetición',
       TOAST_LOAD_REPLAY_FAILED: 'No se pudo cargar la repetición',
-      TOAST_LORE_UNAVAILABLE: 'Introducción no disponible',
+      TOAST_LORE_UNAVAILABLE: 'Tutorial no disponible',
       TOAST_SURVEY_MODULE_UNAVAILABLE: 'Módulo de encuestas no disponible',
 
       // Main.js
@@ -607,8 +607,8 @@
 
       // Settings - adicionales
       SETTINGS_NATO_VIEW: '🎖️ Vista táctica OTAN',
-      SETTINGS_CRAWL_LABEL: '📜 Introducción cinematográfica',
-      SETTINGS_LORE_INTRO_LABEL: '📖 Introducción',
+      SETTINGS_CRAWL_LABEL: '🎬 Partida de Introducción',
+      SETTINGS_LORE_INTRO_LABEL: '📖 Tutorial',
       SETTINGS_LORE_INTRO_DESC: 'Páginas de lore que explican el juego. Se muestran al abrir el juego, antes del menú, mientras no las desactives.',
       SETTINGS_LORE_PREVIEW: '▶ Ver la introducción ahora',
       SETTINGS_EF_DIAG_LABEL: '🔎 Diagnóstico de encuesta',
@@ -1237,6 +1237,54 @@
       HELP_19_P_5: 'Crea o únete a una sala para jugar contra otros jugadores reales (requiere conexión y versión completa).',
       HELP_19_H3_6: 'Mapas guardados y comunidad',
       HELP_19_P_6: 'Puedes jugar mapas guardados en tu dispositivo o abrir mapas de la comunidad mediante código o enlace.',
+      // Tutorial-Sugerencias keys
+      "tutorial.flw01": "Recluta una nueva Infantería en una casilla propia.",
+      "tutorial.flw02": "Mueve tu unidad a una casilla de trigo.",
+      "tutorial.flw03": "Recluta otra Infantería en una casilla propia.",
+      "tutorial.flw04": "Mueve la nueva Infantería a una casilla de trigo.",
+      "tutorial.flw05": "Recluta otra Infantería en una casilla propia.",
+      "tutorial.flw06": "Mueve la nueva Infantería a una casilla de trigo.",
+      "tutorial.flw07": "Recluta otra Infantería en una casilla propia.",
+      "tutorial.flw08": "Mueve la nueva Infantería a una casilla de trigo.",
+      "tutorial.flw09": "Recluta otra Infantería en una casilla propia.",
+      "tutorial.flw10": "Mueve la nueva Infantería a una casilla de trigo.",
+      "tutorial.flw11": "Recluta otra Infantería en una casilla propia.",
+      "tutorial.flw12": "Mueve la nueva Infantería a una casilla de madera.",
+      "tutorial.flw13": "Recluta otra Infantería en una casilla propia.",
+      "tutorial.flw14": "Mueve la nueva Infantería a una casilla de oro.",
+      "tutorial.flw15": "Recluta otra Infantería en una casilla propia.",
+      "tutorial.flw16": "Mueve la nueva Infantería a una casilla de madera.",
+      "tutorial.flw17": "Recluta otra Infantería en una casilla propia.",
+      "tutorial.flw18": "Mueve la nueva Infantería a una casilla de madera.",
+      "tutorial.flw19": "Recluta otra Infantería en una casilla propia.",
+      "tutorial.flw20": "Mueve la nueva Infantería a una casilla de madera.",
+      "tutorial.flw21": "Recluta otra Infantería en una casilla propia.",
+      "tutorial.flw22": "Mueve la nueva Infantería a una casilla de madera.",
+      "tutorial.flw23": "Recluta otra Infantería en una casilla propia.",
+      "tutorial.flw24": "Mueve la nueva Infantería a una casilla de oro.",
+      "tutorial.flw25": "Recluta otra Infantería en una casilla propia.",
+      "tutorial.flw26": "Mueve la nueva Infantería a una casilla de madera.",
+      "tutorial.flw27": "Déficit de trigo: revisa intercambio en banca",
+      "tutorial.flw28": "Déficit de oro: revisa intercambio en banca",
+      "tutorial.flw29": "Déficit de madera: revisa intercambio en banca",
+      "tutorial.flw30": "Barco enemigo visible cerca de tus aguas",
+      "tutorial.flw31": "Costa propia sin cobertura naval",
+      "tutorial.flw32": "Unidad enemiga en rango de ataque",
+      "tutorial.flw33": "Puedes eliminar al objetivo con este ataque",
+      "tutorial.flw34": "Unidad aliada puede apoyar el ataque",
+      "tutorial.flw35": "Prioriza eliminar unidades de asedio o a distancia enemigas",
+      "tutorial.flw36": "Tu unidad tiene bono de terreno: posición ventajosa",
+      "tutorial.flw37": "Enemigo ocupa tu recurso: considera recuperarlo",
+      "tutorial.flw38": "Unidad defendiendo posición clave",
+      "tutorial.flw39": "Unidad veterana lista para evolucionar",
+      "tutorial.flw40": "Puedes fundar una ciudad: hay recursos y casilla válida",
+      "tutorial.flw41": "Puedes construir un bastión para defender la frontera",
+      "tutorial.flw42": "Recurso propio sin camino: conéctalo para mejorar producción",
+      "tutorial.flw43": "Árbol bloqueando tu recurso: desbóscalo para acceder",
+      "tutorial.flw44": "Unidad bloqueando el frente: muévela para liberar el paso",
+      "tutorial.flw45": "Hay niebla cercana: explora para revelar el mapa",
+      "tutorial.flw46": "Unidad en zona de peligro: muévela a posición segura",
+      "tutorial.flw99": "Sin acciones útiles pendientes: finaliza turno"
     },
     en: {
       HUB_TITLE: 'FEDERATI',
@@ -1965,7 +2013,7 @@
       CRAWL_SEC5_CTA: '¡EL DESTINO DE TU PUEBLO COMIENZA AHORA!',
       CRAWL_DONT_SHOW: 'No volver a mostrar introducción',
       CRAWL_SKIP: 'Saltar ▶',
-      CRAWL_SETTING: 'Introducción cinematográfica'
+      CRAWL_SETTING: 'Partida de Introducción cinematográfica'
     },
     en: {
       CRAWL_TITLE: 'CHRONICLES OF THE FRONTIER',
@@ -1980,7 +2028,7 @@
       CRAWL_SEC5_CTA: 'THE DESTINY OF YOUR PEOPLE BEGINS NOW!',
       CRAWL_DONT_SHOW: 'Do not show intro again',
       CRAWL_SKIP: 'Skip ▶',
-      CRAWL_SETTING: 'Cinematic intro'
+      CRAWL_SETTING: 'Cinematic tutorial'
     },
     fr: {
       CRAWL_TITLE: 'CHRONIQUES DE LA FRONTIÈRE',
@@ -1995,7 +2043,7 @@
       CRAWL_SEC5_CTA: 'LE DESTIN DE VOTRE PEUPLE COMMENCE MAINTENANT !',
       CRAWL_DONT_SHOW: "Ne plus montrer l'introduction",
       CRAWL_SKIP: 'Passer ▶',
-      CRAWL_SETTING: 'Introduction cinématique'
+      CRAWL_SETTING: 'Tutoriel cinématique'
     },
     it: {
       CRAWL_TITLE: 'CRONACHE DELLA FRONTIERA',
@@ -2010,7 +2058,7 @@
       CRAWL_SEC5_CTA: 'IL DESTINO DEL TUO POPOLO COMINCIA ORA!',
       CRAWL_DONT_SHOW: "Non mostrare più l'introduzione",
       CRAWL_SKIP: 'Salta ▶',
-      CRAWL_SETTING: 'Introduzione cinematografica'
+      CRAWL_SETTING: 'Tutorial cinematografico'
     },
     pt: {
       CRAWL_TITLE: 'CRÔNICAS DA FRONTEIRA',
@@ -2025,7 +2073,7 @@
       CRAWL_SEC5_CTA: 'O DESTINO DO SEU POVO COMEÇA AGORA!',
       CRAWL_DONT_SHOW: 'Não mostrar a introdução novamente',
       CRAWL_SKIP: 'Pular ▶',
-      CRAWL_SETTING: 'Introdução cinematográfica'
+      CRAWL_SETTING: 'Tutorial cinematográfico'
     },
     de: {
       CRAWL_TITLE: 'CHRONIKEN DER GRENZE',
@@ -2040,7 +2088,7 @@
       CRAWL_SEC5_CTA: 'DAS SCHICKSAL DEINES VOLKES BEGINNT JETZT!',
       CRAWL_DONT_SHOW: 'Einführung nicht mehr anzeigen',
       CRAWL_SKIP: 'Überspringen ▶',
-      CRAWL_SETTING: 'Kinematische Einführung'
+      CRAWL_SETTING: 'Kinematisches Tutorial'
     },
     ru: {
       CRAWL_TITLE: 'ХРОНИКИ ГРАНИЦЫ',
@@ -2055,7 +2103,7 @@
       CRAWL_SEC5_CTA: 'СУДЬБА ВАШЕГО НАРОДА НАЧИНАЕТСЯ СЕЙЧАС!',
       CRAWL_DONT_SHOW: 'Больше не показывать вступление',
       CRAWL_SKIP: 'Пропустить ▶',
-      CRAWL_SETTING: 'Кинематографическое вступление'
+      CRAWL_SETTING: 'Кинематографическое обучение'
     },
     zh: {
       CRAWL_TITLE: '边疆编年史',
@@ -2070,7 +2118,7 @@
       CRAWL_SEC5_CTA: '你人民的命运此刻开始！',
       CRAWL_DONT_SHOW: '不再显示此介绍',
       CRAWL_SKIP: '跳过 ▶',
-      CRAWL_SETTING: '电影式开场'
+      CRAWL_SETTING: '电影式教程'
     },
     ja: {
       CRAWL_TITLE: '辺境の年代記',
@@ -2085,7 +2133,7 @@
       CRAWL_SEC5_CTA: 'あなたの民の運命が、いま始まる！',
       CRAWL_DONT_SHOW: 'この紹介を今後表示しない',
       CRAWL_SKIP: 'スキップ ▶',
-      CRAWL_SETTING: 'シネマティック紹介'
+      CRAWL_SETTING: 'シネマティックチュートリアル'
     },
     ko: {
       CRAWL_TITLE: '변경 연대기',
@@ -2100,7 +2148,7 @@
       CRAWL_SEC5_CTA: '당신 민족의 운명이 지금 시작됩니다!',
       CRAWL_DONT_SHOW: '이 소개를 다시 표시하지 않기',
       CRAWL_SKIP: '건너뛰기 ▶',
-      CRAWL_SETTING: '시네마틱 인트로'
+      CRAWL_SETTING: '시네마틱 튜토리얼'
     },
     hi: {
       CRAWL_TITLE: 'सीमांत के इतिहास',
@@ -2115,7 +2163,7 @@
       CRAWL_SEC5_CTA: 'आपके लोगों का भाग्य अब आरंभ होता है!',
       CRAWL_DONT_SHOW: 'यह परिचय दोबारा न दिखाएँ',
       CRAWL_SKIP: 'छोड़ें ▶',
-      CRAWL_SETTING: 'सिनेमाई परिचय'
+      CRAWL_SETTING: 'सिनेमाई ट्यूटोरियल'
     },
     bn: {
       CRAWL_TITLE: 'সীমান্তের ইতিবৃত্ত',
@@ -2130,7 +2178,7 @@
       CRAWL_SEC5_CTA: 'আপনার জাতির ভাগ্য এখনই শুরু!',
       CRAWL_DONT_SHOW: 'এই ভূমিকা আর দেখাবেন না',
       CRAWL_SKIP: 'এড়িয়ে যান ▶',
-      CRAWL_SETTING: 'সিনেমাটিক ভূমিকা'
+      CRAWL_SETTING: 'সিনেমাটিক টিউটোরিয়াল'
     },
     ar: {
       CRAWL_TITLE: 'سجلّات الحدود',
@@ -2145,7 +2193,7 @@
       CRAWL_SEC5_CTA: 'مصير شعبك يبدأ الآن!',
       CRAWL_DONT_SHOW: 'عدم إظهار هذه المقدمة مجددًا',
       CRAWL_SKIP: 'تخطّي ▶',
-      CRAWL_SETTING: 'مقدمة سينمائية'
+      CRAWL_SETTING: 'برنامج تعليمي سينمائي'
     }
   };
   for (const k in CRAWL) if (HF.LOCALES[k]) Object.assign(HF.LOCALES[k], CRAWL[k]);

@@ -122,6 +122,10 @@
       HF.banter.init(g);
       HF.banter.recordMap(g);
     }
+    // Inicializar sistema de tutorial-sugerencias
+    if (HF.tutorialSugerencias) {
+      HF.tutorialSugerencias.init({ autoActivate: true }).catch(e => console.warn('[tutorial] Init error:', e));
+    }
     let discoveryTimer = null;
     if (g.online && HF.banter) {
       discoveryTimer = setInterval(() => {
@@ -158,7 +162,14 @@
       HF.sfx('click');
     }
 
-    const sync = () => { board.cells = g.cells; board.R = g.R; board.fogMap = g.fog === 'NONE' ? null : g.fogMap; };
+    const sync = () => {
+  console.log('[game] sync - fog:', g.fog, 'fogMap before:', board.fogMap, 'g.fogMap:', g.fogMap);
+  board.cells = g.cells;
+  board.R = g.R;
+  HF.updateFog(g);
+  board.fogMap = g.fog === 'NONE' ? null : g.fogMap;
+  console.log('[game] sync - fogMap after:', board.fogMap);
+};
     const info = t => { q('#info').innerHTML = t; };
     const fmt = n => (n >= 0 ? '+' : '') + n;
 
@@ -214,7 +225,7 @@
       else if (st.sel >= 0) {
         for (const [i, o] of st.opts) {
           if (!HF.visible(g, i) && o.k !== 'move' && o.k !== 'chop' && o.k !== 'fuse') { }
-          if (o.k === 'move') board.over.set(i, { fill: 'rgba(74,222,128,.3)', stroke: '#4ade80' });
+          if (o.k === 'move') board.over.set(i, { fill: 'rgba(74,222,128,.04)', stroke: 'rgba(74,222,128,.12)' });
           else if (o.k === 'chop') board.over.set(i, { fill: 'rgba(74,222,128,.35)', stroke: '#4ade80', label: '+🧱' });
           else if (o.k === 'fuse') board.over.set(i, { fill: 'rgba(59,130,246,.45)', stroke: '#60a5fa', label: '+FUSIÓN' });
           else if (o.k === 'board') board.over.set(i, { fill: 'rgba(56,189,248,.45)', stroke: '#38bdf8', label: '⚓' });
@@ -255,8 +266,16 @@
         }
       }
     }
-    function clearSel() { st.sel = -1; st.opts = new Map(); }
-    function select(i) { st.sel = i; st.focus = i; st.opts = HF.options(g, i); st.pending = null; closeDrawer(); }
+    function clearSel() { st.sel = -1; st.opts = new Map();
+      if (HF.tutorialEvaluator && HF.tutorialEvaluator.setSelectedCell) HF.tutorialEvaluator.setSelectedCell(-1);
+      if (HF.tutorialEvaluator && HF.tutorialEvaluator.invalidate) HF.tutorialEvaluator.invalidate();
+      if (HF.tutorialSugerencias && HF.tutorialSugerencias.evaluateAndShow) HF.tutorialSugerencias.evaluateAndShow(g);
+    }
+    function select(i) { st.sel = i; st.focus = i; st.opts = HF.options(g, i); st.pending = null; closeDrawer();
+      if (HF.tutorialEvaluator && HF.tutorialEvaluator.setSelectedCell) HF.tutorialEvaluator.setSelectedCell(i);
+      if (HF.tutorialEvaluator && HF.tutorialEvaluator.invalidate) HF.tutorialEvaluator.invalidate();
+      if (HF.tutorialSugerencias && HF.tutorialSugerencias.evaluateAndShow) HF.tutorialSugerencias.evaluateAndShow(g);
+    }
 
     function startBubbles() {
       if (!st.bubbles.length || st.anim) return;
@@ -284,9 +303,11 @@
     };
 
     // Borra todas las burbujas de tutorial (se llama al hacer clic en el tablero).
+    // MUTAR EN SITIO: board.bubbles === st.bubbles (mismo array, game.js:114).
+    // Reasignar rompería la referencia y las burbujas dejarían de renderizar.
     HF.clearTutorialBubbles = () => {
-      if (!st) return;
-      st.bubbles = st.bubbles.filter(b => b.kind !== 'tutorial');
+      if (!st || !st.bubbles) return;
+      for (let k = st.bubbles.length - 1; k >= 0; k--) if (st.bubbles[k].kind === 'tutorial') st.bubbles.splice(k, 1);
     };
 
     function pumpEvents() {
@@ -318,7 +339,11 @@
       if (c.u && c.u.owner === P && c.u.type === 'ENG' && HF.CFG.engineer) {
         t += ` · 🎒 ${HF.t('SUPPLY_CARGO')} ${c.u.supply | 0}/${HF.CFG.engineer.supplyTurns}`;
       }
-      if (c.u && c.u.owner === P) { const D = HF.UNITS[c.u.type], k = Math.min(c.u.tier, D.up.length) - 1; t += ` · paga ${costIcon('gold')}${D.upGold[k]} ${costIcon('food')}${D.up[k]}`; }
+      if (c.u && c.u.owner === P) {
+        const D = HF.UNITS[c.u.type], k = Math.min(c.u.tier, D.up.length) - 1;
+        // Fase 3: lectura centralizada (HF.unitUpkeep aplica inflación; sin doble aplicación)
+        t += ` · paga ${costIcon('gold')}${HF.unitUpkeep(g.f[P], c.u, 'upGold')} ${costIcon('food')}${HF.unitUpkeep(g.f[P], c.u, 'up')}`;
+      }
       if (c.u && c.u.cargo && (c.u.owner === P || HF.visible(g, i))) { const k = c.u.cargo; const cname = k.name || HF.UNITS[k.type]?.name || k.type; t += ` · ⚓ lleva ${HF.UNITS[k.type]?.icon || ''}${cname} N${k.tier}${c.u.owner === P ? ' 👣' + (k.mv > 0 ? '✔' : '✖') : ''}`; }
       if (c.wonder) t += ` · 🏛 Pirámide${c.o >= 0 ? ' ' + (g.f[c.o].wonderTurns || 0) + '/' + HF.CFG.doctrine.wonderStandTurns : ''}`;
       if (c.burn > 0) t += ` · 🕳 cenizas ${c.burn}`;
@@ -1358,10 +1383,16 @@
       } else if (u && u.owner === P && HF.ready(u)) { select(at); renderInfo(at); }
       else clearSel();
       pumpEvents(); refresh(); afterAction();
+      // Tutorial: notificar acción del jugador
+      if (HF.tutorialSugerencias && HF.tutorialSugerencias.onPlayerAction) {
+        HF.tutorialSugerencias.onPlayerAction(g, r.kind, { from, to, cellIdx: to });
+      }
     }
     function afterAction() { if (g.over && !g.online) showEnd(); }
 
     function tap(i) {
+
+  console.log("🔍 FUNCION TAP EJECUTADA");
       hideTip();
       if (st.busy || g.over) return;
       if (HF.banter) { HF.banter.resetIdle(g); if (HF.banter.isTalking(i)) HF.banter.silence(i); }
@@ -1652,6 +1683,10 @@
         save(); refresh();
         const idle = g.cells.filter(c => c && c.u && c.u.owner === P && HF.ready(c.u)).length;
         info(`Turno ${g.turn} · ${idle} unidades listas · ${goalText(g)}`);
+        // Tutorial: notificar cambio de turno
+        if (HF.tutorialSugerencias && HF.tutorialSugerencias.onTurnChange) {
+          HF.tutorialSugerencias.onTurnChange(g);
+        }
       }, 40);
     };
     const onHide = () => { if (document.visibilityState === 'hidden' && cur && cur.g === g) save(); };

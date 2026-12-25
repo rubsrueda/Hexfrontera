@@ -92,6 +92,7 @@ button:active{transform:scale(.97);filter:brightness(1.12)}
 button.pri{background:linear-gradient(180deg,rgba(184,121,26,.96),rgba(139,87,18,.94));border-color:rgba(245,185,66,.5);font-weight:700}
 button.big{font-size:18px;padding:14px;font-weight:700}
 button:disabled{opacity:.4}
+.hud-bot button:disabled{opacity:.65;border-color:rgba(245,185,66,.35);background:rgba(58,58,32,.6)}
 button.sel{border-color:var(--acc);background:rgba(58,58,32,.82)}
 .hub{justify-content:space-between}
 /* Fondo del menú principal (art/fondo.png). El degradado oscurece lo justo
@@ -176,7 +177,7 @@ label{display:block;margin:8px 0 3px;color:var(--dim);font-size:13px}
 .res .res-ico{width:20px;height:20px;object-fit:contain;vertical-align:middle;margin-right:2px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.4))}
 .cost-ico{width:14px;height:14px;object-fit:contain;vertical-align:-2px;margin:0 1px}
 .kpi .res-kpi{display:block;width:28px;height:28px;object-fit:contain;margin:auto}
-.res .upk{font-size:9px;font-weight:600;color:var(--dim);margin-left:2px;display:inline-block}
+.res .upk{font-size:9px;font-weight:600;color:var(--dim);margin-left:2px;display:inline-block;line-height:1.6}
 /* El mantenimiento cambiado (fusión, recluta, baja...) late en ámbar: el
    jugador ve en la barra superior que el consumo acaba de moverse. */
 .res .upk.bump{animation:upk-bump 1.2s ease;color:var(--acc)}
@@ -191,7 +192,7 @@ label{display:block;margin:8px 0 3px;color:var(--dim);font-size:13px}
 .hud-top #bView{padding:2px;min-height:44px;width:48px;font-size:15px;line-height:1.1}
 .hud-top #bView .view-ico{display:block;width:30px;height:30px;object-fit:contain;margin:0 auto;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5)) brightness(1.12)}
 .hud-top #bView small{display:block;font-size:8px;color:var(--dim)}
-.res i{font-style:normal;font-size:11px}
+.res i{font-style:normal;font-size:11px;line-height:1.6}
 .neg{color:var(--bad)}.pos{color:var(--good)}
 .boardwrap{flex:1;position:relative;min-height:0}
 .boardwrap canvas{position:absolute;inset:0}

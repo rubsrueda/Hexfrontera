@@ -383,17 +383,26 @@
     const bx2 = x2 + nx, by2 = y2 + ny + depth;
     ctx.beginPath();
     ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(bx2, by2); ctx.lineTo(bx1, by1); ctx.closePath();
+    // Refuerzo contraste elevación: muros más profundos/oscuros para colinas/montañas
+    // adyacentes a pradera/agua (depth mayor = mayor diferencia de altura)
+    const isHighTerrain = t === T.COLINA || t === T.MONTANA;
     if (deep) {
       const grd = ctx.createLinearGradient(0, Math.min(y1, y2), 0, Math.max(by1, by2));
       grd.addColorStop(0, '#343A46'); grd.addColorStop(.55, '#1D2530'); grd.addColorStop(1, VOID);
       ctx.fillStyle = grd;
+    } else if (isHighTerrain && depth >= 4) {
+      // Muro de transición colina/montaña -> pradera/agua: más oscuro para separar planos
+      ctx.fillStyle = '#2A2F38';
     } else {
       ctx.fillStyle = TCOL2[t] || '#3E5A31';
     }
     ctx.fill();
-    ctx.fillStyle = nx > 1 ? 'rgba(244,239,234,.065)' : 'rgba(10,15,29,.16)';
+    // Highlight superior en muro (arista iluminada) más marcada en elevados
+    const highlightAlpha = isHighTerrain ? 0.10 : 0.065;
+    const shadowAlpha = isHighTerrain ? 0.22 : 0.16;
+    ctx.fillStyle = nx > 1 ? 'rgba(244,239,234,' + highlightAlpha + ')' : 'rgba(10,15,29,' + shadowAlpha + ')';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(244,239,234,.1)'; ctx.lineWidth = Math.max(1, fs * .028);
+    ctx.strokeStyle = 'rgba(244,239,234,.12)'; ctx.lineWidth = Math.max(1, fs * .028);
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
   };
   P._wallGroup = function (ctx, group) {
@@ -416,6 +425,7 @@
   // Extrusión de costa (faldón hacia agua/borde)
   // Solo se extruye en las aristas que miran al sur (SO y SE), creando un
   // faldón/skirt que hace que el agua parezca una cuenca respecto a la tierra.
+  // Refuerzo: faldón más profundo y highlight superior para separar planos tierra/agua.
   P._drawCoastalExtrusion = function (ctx, c, x, y0, fs, lift) {
     const yTop = y0 - lift;
     const H = COASTAL_WALL_HEIGHT; // px pantalla, no escalado
@@ -432,10 +442,10 @@
       // Vértices C, D desplazados hacia abajo H px (faldón hacia afuera)
       const Cx = Bx, Cy = By + H;
       const Dx = Ax, Dy = Ay + H;
-      // Gradiente vertical 3 stops para el faldón
+      // Gradiente vertical 3 stops para el faldón - más contraste
       const grd = ctx.createLinearGradient(0, yTop, 0, yTop + H);
-      grd.addColorStop(0.00, '#3A4150');
-      grd.addColorStop(0.55, '#222A38');
+      grd.addColorStop(0.00, '#3E4558');
+      grd.addColorStop(0.50, '#242C3A');
       grd.addColorStop(1.00, VOID);
       ctx.fillStyle = grd;
       ctx.beginPath();
@@ -445,12 +455,19 @@
       ctx.lineTo(Dx, Dy);
       ctx.closePath();
       ctx.fill();
-      // Highlight superior (borde A-B) - línea suave simulando borde pulido
-      ctx.strokeStyle = 'rgba(244,239,234,0.12)';
-      ctx.lineWidth = Math.max(1, fs * 0.015);
+      // Highlight superior (borde A-B) - más brillante para borde tierra/agua
+      ctx.strokeStyle = 'rgba(244,239,234,0.18)';
+      ctx.lineWidth = Math.max(1.5, fs * 0.018);
       ctx.beginPath();
       ctx.moveTo(Ax, Ay);
       ctx.lineTo(Bx, By);
+      ctx.stroke();
+      // Sutil línea de oclusión en la base del faldón (contacto agua/tierra)
+      ctx.strokeStyle = 'rgba(10,15,29,0.25)';
+      ctx.lineWidth = Math.max(1, fs * 0.012);
+      ctx.beginPath();
+      ctx.moveTo(Cx, Cy);
+      ctx.lineTo(Dx, Dy);
       ctx.stroke();
     }
   };
@@ -678,7 +695,7 @@
   P.drawChevron = function (ctx, u, x, y, fs) {
     if (!u || u.xp == null || u.xp < 75) return null;
     const size = Math.max(7, fs * .3);
-    const cx = x, cy = y - fs * .62;
+    const cx = x, cy = y - fs * .72; // increased offset to avoid hex top edge
     ctx.save();
     ctx.font = '700 ' + size + 'px "Plus Jakarta Sans", sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -967,6 +984,96 @@
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(car.kind === 'cargo' ? '▣' : car.kind === 'sea' ? '≈' : 'T', x, y);
   };
+  // ---------- Contact shadows / AO (soft ellipse under units, buildings, resources, props) ----------
+  // Integrado con la elevación del hexágono: la sombra se proyecta sobre el plano del suelo,
+  // no como capa plana uniforme. Incluye oclusión de contacto local bajo peanas, ciudades,
+  // árboles, recursos y vetas.
+  P._drawContactShadows = function (ctx, itemsArr, fs) {
+    if (!this.game) return;
+    ctx.save();
+    ctx.globalAlpha = 0.28;
+    // Color de oclusión más cálido/natural que negro puro
+    const aoColor = 'rgba(14,18,28,0.42)';
+    ctx.fillStyle = aoColor;
+    for (const [c, x, y, f] of itemsArr) {
+      if (f !== 2) continue;
+      const lift = this._level(c);
+      // Sombra base del hexágono elevada (integra elevación):
+      // las casillas más altas proyectan sombra más larga/hacia el sur
+      const liftFactor = 1 + lift * 0.018; // ~12px por nivel de lift
+      const shadowYBase = y + fs * 0.32 * liftFactor;
+      
+      // Unidades (peana)
+      if (c.u && (c.u.owner === ((this.game && this.game.mySeat) || 0) || f === 2)) {
+        const shadowW = fs * 0.82;
+        const shadowH = fs * 0.16;
+        ctx.beginPath();
+        ctx.ellipse(x, shadowYBase, shadowW, shadowH, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Edificios y props (árboles, campamentos, pueblos, ciudades, bastiones)
+      if (c.b && this.mode !== 'paint' && !this.mapEditor) {
+        let shadowW, shadowH, shadowY;
+        if (c.b === B.ARBOL) {
+          // Árbol: sombra alargada, base en el tronco
+          shadowW = fs * 0.55;
+          shadowH = fs * 0.11;
+          shadowY = shadowYBase + fs * 0.05;
+        } else if (c.b === B.CAMINO) {
+          shadowW = fs * 0.9;
+          shadowH = fs * 0.06;
+          shadowY = shadowYBase - fs * 0.02;
+        } else if (c.b === B.CAMPAMENTO) {
+          shadowW = fs * 0.7;
+          shadowH = fs * 0.13;
+          shadowY = shadowYBase;
+        } else if (c.b === B.PUEBLO) {
+          shadowW = fs * 0.85;
+          shadowH = fs * 0.15;
+          shadowY = shadowYBase + fs * 0.02;
+        } else if (c.b === B.CIUDAD) {
+          // Ciudad: sombra más amplia y marcada (núcleo urbano)
+          shadowW = fs * 1.0;
+          shadowH = fs * 0.18;
+          shadowY = shadowYBase + fs * 0.04;
+          // AO extra en la base del núcleo (contacto suelo-pared)
+          ctx.globalAlpha = 0.22;
+          ctx.beginPath();
+          ctx.ellipse(x, shadowY + fs * 0.02, shadowW * 0.7, shadowH * 0.6, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 0.28;
+        } else if (c.b === B.BASTION) {
+          shadowW = fs * 0.9;
+          shadowH = fs * 0.16;
+          shadowY = shadowYBase + fs * 0.03;
+        } else {
+          shadowW = fs * 0.65;
+          shadowH = fs * 0.12;
+          shadowY = shadowYBase;
+        }
+        ctx.beginPath();
+        ctx.ellipse(x, shadowY, shadowW, shadowH, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Recursos (vetas, trigal, madera) como piezas de diorama
+      if (c.res && this.mode !== 'paint' && !this.mapEditor) {
+        const shadowW = fs * 0.62;
+        const shadowH = fs * 0.12;
+        ctx.beginPath();
+        ctx.ellipse(x, shadowYBase + fs * 0.02, shadowW, shadowH, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  };
+
+  // ---------- Spotlight/mask for tutorial highlights ----------
+  P._drawSpotlight = function (ctx, fs) {
+    // NO-OP: el mapa nunca debe oscurecerse, ni por el tutorial ni por errores.
+    // Los resaltados de casilla (board.over) ya son visibles por sí mismos.
+    return;
+  };
+
   P._drawFx = function (ctx, now) {
     if (!this.fx.length && !this.pulses.length) return;
     const fs = this.size * this.cam.z;
@@ -1167,12 +1274,17 @@
       if (f === 0) {
         ctx.fillStyle = '#0D1624'; ctx.fill();
         if (fogPat) { ctx.globalAlpha = .55; ctx.fillStyle = fogPat; ctx.fill(); ctx.globalAlpha = 1; }
-        continue;
+        // Stronger fog boundary: subtle edge highlight
+        ctx.strokeStyle = 'rgba(244,239,234,0.15)';
+        ctx.lineWidth = Math.max(1.5, fs * 0.02);
+        hexPath(ctx, x, y, fs * 1.0); ctx.stroke();
+        continue; // La nube tapa TODO: no se dibuja terreno/edificios/unidades debajo.
       }
       ctx.globalAlpha = politic ? .2 : tactical ? .4 : 1;
       
       // Color base con jitter determinista (excepto editor)
-      let baseHex = editor ? ECOL[c.t] : (this._shore(c) ? '#35647F' : TCOL[c.t]);
+      // MAR tiene su propio token (TCOL[4]); el resto usa '#35647F' en costa.
+      let baseHex = editor ? ECOL[c.t] : (c.t === T.MAR ? TCOL[c.t] : (this._shore(c) ? '#35647F' : TCOL[c.t]));
       let jitterQ = 0;
       if (!editor && c.t !== T.MAR && c.t !== T.RIO) {
         const jitter = jitterFactor(c.q, c.r);
@@ -1190,20 +1302,25 @@
       }
       
       // Gradiente cenital (excepto editor y agua) - con cache
+      // Ajuste de curva de luminancia: refuerza contraste de elevación
+      // (colinas/montañas vs pradera/agua) y sube aristas iluminadas.
       if (!editor && c.t !== T.MAR && c.t !== T.RIO) {
         const hsl = hexToHSL(baseHex);
         const h = hsl.h, s = hsl.s, l = hsl.l;
-        const l0 = Math.min(1.0, l * 1.25);
-        const s0 = s * 0.85;
-        const l2 = Math.max(0.0, l * 0.70);
+        // Curva de exposición: top más brillante, mid intacto, bottom más profundo
+        // sin aclarar el verde base de la pradera (mid se mantiene ~baseHex).
+        const isElevated = c.t === T.COLINA || c.t === T.MONTANA;
+        const l0 = Math.min(1.0, l * (isElevated ? 1.35 : 1.28));  // aristas/facetas iluminadas
+        const l2 = Math.max(0.0, l * (isElevated ? 0.58 : 0.65));  // fondo/ocluido más profundo en elevados
+        const s0 = s * (isElevated ? 0.82 : 0.85);
         const s2 = s * 0.95;
         const fsKey = fs | 0;
         const gradKey = `${c.t}|${jitterQ}|${fsKey}`;
         let grd = _zenithGradCache.get(gradKey);
         if (!grd) {
-          const rgb0 = HSLToHex({ h, s: s * 0.85, l: Math.min(1.0, l * 1.25) });
+          const rgb0 = HSLToHex({ h, s: s0, l: l0 });
           const rgb1 = baseHex;
-          const rgb2 = HSLToHex({ h, s: s * 0.95, l: Math.max(0.0, l * 0.70) });
+          const rgb2 = HSLToHex({ h, s: s2, l: l2 });
           grd = ctx.createLinearGradient(0, ZENITH_GRADIENT_TOP * fs, 0, ZENITH_GRADIENT_BOT * fs);
           grd.addColorStop(0, rgb0);
           grd.addColorStop(0.5, rgb1);
@@ -1229,17 +1346,23 @@
       // antes del relleno/base: aristas direccionales de luz/sombra (reemplaza el stroke perimetral de 1px)
       // Aristas iluminadas (Noroeste=N, Norte=NO, Suroeste=S): línea blanca translúcida
       // Aristas en sombra (Noreste=NE, Sureste=SE, Sur=S): línea de oclusión oscura
+      // Refuerzo: aristas iluminadas más brillantes en relieves (colinas/montañas)
       if (!editor && c.t !== T.MAR && c.t !== T.RIO) {
+        const isElevated = c.t === T.COLINA || c.t === T.MONTANA;
         for (let e = 0; e < 6; e++) {
           const theta = 60 * e - 30;
           let strokeStyle, lineWidth;
           // Aristas: 4->5->0->1 son las iluminadas (NW, N, SW)
           // y 1->2->3->4 son las en sombra (NE, SE, S)
           if (e === 4 || e === 5 || e === 0) {
-            strokeStyle = 'rgba(255, 255, 255, 0.25)';
-            lineWidth = Math.max(1, fs * 0.015);
+            // Aristas iluminadas: boost en elevados para separación de planos
+            const alpha = isElevated ? 0.38 : 0.28;
+            strokeStyle = 'rgba(255, 255, 255, ' + alpha + ')';  
+            lineWidth = Math.max(1, fs * (isElevated ? 0.018 : 0.015));
           } else {
-            strokeStyle = 'rgba(10, 15, 29, 0.30)';
+            // Aristas en sombra: ligeramente más profundas en elevados
+            const alpha = isElevated ? 0.38 : 0.32;
+            strokeStyle = 'rgba(10, 15, 29, ' + alpha + ')';  
             lineWidth = Math.max(1, fs * 0.015);
           }
           const [x1, y1] = this._vert(x, y, fs, e);
@@ -1253,19 +1376,33 @@
         }
       }
       
-      // brillo de agua procedural (se omite en las vistas analíticas)
-      if (!politic && !tactical && (c.t === T.MAR || c.t === T.RIO)) {
+      // brillo de agua procedural — MAR (se omite en vistas analíticas)
+      if (!politic && !tactical && c.t === T.MAR) {
         const wave = (Math.sin(now * .002 + c.q * .9 + c.r * .5) + 1) * .5;
-        ctx.globalAlpha = (winter ? .08 : .03) + wave * (winter ? .12 : .09);
+        const baseAlpha = winter ? 0.10 : 0.045;
+        const waveAlpha = winter ? 0.16 : 0.13;
+        ctx.globalAlpha = baseAlpha + wave * waveAlpha;
         ctx.fillStyle = winter ? '#D8E4E8' : '#B9D2DD';
+        hexPath(ctx, x, y, fs); ctx.fill(); ctx.globalAlpha = 1;
+      }
+      // brillo de agua procedural — RÍO: token glacial/acero, más claro y desaturado que el mar
+      if (!politic && !tactical && c.t === T.RIO) {
+        const wave = (Math.sin(now * .0025 + c.q * 1.1 + c.r * .7) + 1) * .5;
+        const baseAlpha = winter ? 0.08 : 0.035;
+        const waveAlpha = winter ? 0.12 : 0.09;
+        ctx.globalAlpha = baseAlpha + wave * waveAlpha;
+        // Color token: cian glaciar / azul acero (más frío y claro que el mar)
+        ctx.fillStyle = winter ? '#C8E8F0' : '#7EB8D4';
         hexPath(ctx, x, y, fs); ctx.fill(); ctx.globalAlpha = 1;
       }
       if (winter && !politic && !tactical) {
         ctx.globalAlpha = .12; ctx.fillStyle = '#A9C6D3'; hexPath(ctx, x, y, fs); ctx.fill(); ctx.globalAlpha = 1;
         if (c.t === T.RIO) {
-          ctx.globalAlpha = .34; ctx.fillStyle = '#E8F1F2'; hexPath(ctx, x, y, fs); ctx.fill(); ctx.globalAlpha = 1;
-          ctx.strokeStyle = 'rgba(244,239,234,.72)'; ctx.lineWidth = Math.max(1, fs * .05);
-          ctx.beginPath(); ctx.moveTo(x - fs * .42, y + fs * .08); ctx.lineTo(x - fs * .1, y - fs * .06); ctx.lineTo(x + fs * .18, y + fs * .1); ctx.stroke();
+          // Hielo de río: capa sutil, no arco grueso
+          ctx.globalAlpha = 0.18;
+          ctx.fillStyle = '#D0E8F0';
+          hexPath(ctx, x, y, fs * 0.94); ctx.fill();
+          ctx.globalAlpha = 1;
         }
       }
       if (c.t === T.COLINA || c.t === T.MONTANA) {
@@ -1275,14 +1412,42 @@
           ctx.beginPath(); ctx.moveTo(x - fs * .18, y - fs * .2); ctx.lineTo(x, y - fs * .6); ctx.lineTo(x + fs * .18, y - fs * .2); ctx.closePath(); ctx.fill();
         }
       }
-      if (c.t === T.RIO) { ctx.strokeStyle = editor ? '#a5d8f5' : (winter ? '#E8F1F2' : '#A8CCD9'); ctx.lineWidth = fs * .25; ctx.beginPath(); ctx.moveTo(x - fs * .6, y - fs * .2); ctx.quadraticCurveTo(x, y + fs * .5, x + fs * .6, y - fs * .1); ctx.stroke(); }
+      // RÍO: borde/textura sutil de baja opacidad (indica estado congelable) — sin arco grueso
+      if (c.t === T.RIO && !editor) {
+        ctx.save();
+        ctx.globalAlpha = winter ? 0.22 : 0.14;
+        ctx.strokeStyle = winter ? '#90D0E8' : '#5A9CC6';
+        ctx.lineWidth = Math.max(1, fs * 0.035);
+        ctx.setLineDash([fs * 0.18, fs * 0.12]);
+        hexPath(ctx, x, y, fs * 0.92);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+      // Stronger water/fog boundary: highlight water edges adjacent to unexplored (f===0)
+      if (!editor && !politic && !tactical && (c.t === T.MAR || c.t === T.RIO) && fog) {
+        for (const e of EDGES) {
+          const n = this._neighbor(c, e.dq, e.dr);
+          if (n && fog[n.i] === 0) {
+            const k = EDGE_OF[e.e];
+            const [x1, y1] = this._vert(x, y, fs, k);
+            const [x2, y2] = this._vert(x, y, fs, (k + 1) % 6);
+            ctx.strokeStyle = 'rgba(244,239,234,0.35)';
+            ctx.lineWidth = Math.max(2, fs * 0.025);
+            ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+          }
+        }
+      }
       ctx.globalAlpha = 1;
       if (c.o >= 0) {
         const col = this.colors[c.o];
         // político: soberanía a máxima saturación; recursos: facción atenuada
         ctx.globalAlpha = resource ? .15 : politic ? .8 : tactical ? .3 : (c.sup ? .38 : .2);
         ctx.fillStyle = col; hexPath(ctx, x, y, fs); ctx.fill(); ctx.globalAlpha = 1;
-        ctx.strokeStyle = col; ctx.lineWidth = Math.max(1.5, fs * (politic ? .2 : tactical ? .14 : .12)); hexPath(ctx, x, y, fs * .92); ctx.stroke();
+        // Improved border contrast: darker inner stroke + colored outer stroke
+        ctx.strokeStyle = 'rgba(10,15,29,0.7)'; ctx.lineWidth = Math.max(2, fs * 0.18);
+        hexPath(ctx, x, y, fs * .94); ctx.stroke();
+        ctx.strokeStyle = col; ctx.lineWidth = Math.max(1.5, fs * (politic ? .2 : tactical ? .14 : .14)); hexPath(ctx, x, y, fs * .92); ctx.stroke();
         if (!c.sup) { ctx.strokeStyle = 'rgba(10,15,29,.55)'; ctx.lineWidth = 1; for (let k = -2; k <= 2; k++) { ctx.beginPath(); ctx.moveTo(x - fs * .5 + k * fs * .3, y - fs * .6); ctx.lineTo(x - fs * .9 + k * fs * .3, y + fs * .5); ctx.stroke(); } }
       }
       // AISLADO: pulso rojo para que el corte de suministro sea inequívoco.
@@ -1347,6 +1512,9 @@
     // Orden por profundidad: las casillas del sur se dibujan después, así una
     // unidad alta tapa correctamente a la de detrás y no al revés.
     _itemsArr.sort((a, b) => (a[2] - b[2]) || (a[0].i - b[0].i));
+
+    // Contact shadows under units/resources
+    this._drawContactShadows(ctx, _itemsArr, fs);
     for (const [c, x, y, f] of _itemsArr) {
       const em = Math.max(8, fs * .85);
       ctx.font = em + 'px sans-serif';
@@ -1363,9 +1531,22 @@
       }
       // Recurso como pieza de diorama: ocupa la casilla y conserva el volumen
       // del arte. Se dibuja antes que el edificio y la unidad de esa casilla.
+      // Refuerzo: pequeño repunte de contraste/brillo para mejorar lectura frente al fondo
       if (!editor && c.res && !politic && !tactical) {
         const rk = RES_ART_KEY[c.res];
-        if (rk) HF.art.drawStretched(ctx, 'resource', rk, x, y - fs * .08, fs * RES_BOX, fs * RES_BOX, SPRITE_STRETCH);
+        if (rk) {
+          ctx.save();
+          // Ligero boost de luminosidad y contraste via composite operation
+          ctx.globalCompositeOperation = 'overlay';
+          ctx.globalAlpha = 0.12;
+          ctx.fillStyle = '#fff8e7';
+          hexPath(ctx, x, y, fs * RES_BOX * 0.6);
+          ctx.fill();
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = 1;
+          HF.art.drawStretched(ctx, 'resource', rk, x, y - fs * .08, fs * RES_BOX, fs * RES_BOX, SPRITE_STRETCH);
+          ctx.restore();
+        }
       }
       // Puente: mutación permanente del terreno. Es suelo, no edificio: se
       // pinta bajo recursos, construcciones y tropas, y tapa río/montaña.
@@ -1384,9 +1565,23 @@
         // Los caminos van tumbados en el suelo: no se estiran. Edificios y
         // arboles si, para recuperar volumen frente al plano inclinado.
         const bsy = c.b === B.CAMINO ? 1 : SPRITE_STRETCH;
+        const isCityCore = c.b === B.CIUDAD || c.b === B.PUEBLO;
         if (!HF.art.drawStretched(ctx, 'build', c.b, x, y - (c.b === B.CAMINO ? 0 : fs * .08), bw, bw, bsy)) {
           if (c.b === B.CAMINO) { ctx.font = fs * .6 + 'px sans-serif'; ctx.globalAlpha = treeDim ? .4 : .8; }
           ctx.fillText(HF.BICON[c.b], x, y + (c.b === B.CAMINO ? fs * .35 : 0)); ctx.globalAlpha = 1; ctx.font = em + 'px sans-serif';
+        }
+        // Refuerzo: pequeño repunte de brillo/contraste en núcleos de ciudad (pueblo/ciudad)
+        // para mejorar lectura frente al fondo, sin tocar etiquetas ni bordes de facción.
+        if (isCityCore && !politic && !tactical && !editor) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'overlay';
+          ctx.globalAlpha = c.b === B.CIUDAD ? 0.10 : 0.07;
+          ctx.fillStyle = '#fffbe6';
+          hexPath(ctx, x, y, bw * 0.55);
+          ctx.fill();
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = 1;
+          ctx.restore();
         }
         if (treeDim) ctx.globalAlpha = 1;
         if (c.cap) { ctx.font = fs * .5 + 'px sans-serif'; ctx.fillText('⭐', x + fs * .55, y - fs * .55); ctx.font = em + 'px sans-serif'; }
@@ -1539,6 +1734,8 @@
       const u = this.cells[this.drag.from].u;
       if (u) { ctx.globalAlpha = .85; ctx.fillStyle = this.colors[u.owner]; ctx.beginPath(); ctx.arc(this.drag.x, this.drag.y - 20, fs * .6, 0, 7); ctx.fill(); if (!HF.art.drawStretched(ctx, 'unit', u.type, this.drag.x, this.drag.y - 20 - fs * UNIT_RISE, fs * UNIT_BOX, fs * UNIT_BOX, SPRITE_STRETCH)) { ctx.font = fs * .8 + 'px sans-serif'; ctx.fillStyle = INK; ctx.fillText(HF.UNITS[u.type].icon, this.drag.x, this.drag.y - 20); } ctx.globalAlpha = 1; }
     }
+    // Spotlight/mask for tutorial highlights
+    this._drawSpotlight(ctx, fs);
     // Burbujas de diálogo: texto envuelto, colores por bando y apilado por
     // casilla para que dos frases simultáneas no se pisen.
     const bubbleStack = {};
@@ -1565,7 +1762,14 @@
       const stack = bubbleStack[b.i] || 0;
       bubbleStack[b.i] = stack + 1;
       const tutorialOffset = b.kind === 'tutorial' ? fs * 1.2 : 0;
-      const y = y0 - this._lift(c) - fs * 1.9 - tutorialOffset - stack * (h + 6);
+      let y = y0 - this._lift(c) - fs * 1.9 - tutorialOffset - stack * (h + 6);
+      // Avoid bottom HUD overlap on mobile: ensure bubble stays above HUD area
+      const hudHeight = Math.max(68, this.H * 0.14); // approx HUD height including safe area
+      const hudBottom = this.H - hudHeight;
+      const bubbleBottom = y;
+      if (bubbleBottom > hudBottom) {
+        y = hudBottom;
+      }
       const fill = b.kind === 'tutorial' ? 'rgba(127,29,29,.97)'
         : isEnemy ? 'rgba(127,29,29,.95)'
         : isAlly ? 'rgba(30,41,59,.96)'

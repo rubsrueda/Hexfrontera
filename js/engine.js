@@ -1,5 +1,19 @@
 (function (G) {
   const HF = G.HF, T = HF.T, B = HF.B;
+  if (typeof HF.configInflacion === 'undefined') {
+    HF.configInflacion = {
+      enabled: false,
+      reconversionTurnosBase: 3,
+      maxInflacion: 0.75,
+      maxDeltaTurno: 0.15,
+      bandaBaja: 0.05,
+      bandaAlta: 0.10,
+      kSube: 1.0,
+      kBaja: 0.5,
+      logConsolaDev: true,
+      pesos: { edificios: 1.0, caminos: 0.5, unidades: 1.0, mantenimiento: 1.0, produccion: 1.0 }
+    };
+  }
   const SETTLE = { 3: 1, 4: 1, 5: 1, 6: 1 };
   const isSettle = b => !!SETTLE[b];
   HF.isSettle = isSettle;
@@ -74,6 +88,7 @@
 
   // ---------- creación ----------
   HF.newGame = function (o) {
+    console.log('[engine] newGame - mode:', o.mode, 'fog:', o.fog, 'R:', o.R, 'factions:', o.factions.length);
     const nF = o.factions.length;
     const g = {
       v: 1, mode: o.mode || 'skirmish', seed: o.seed >>> 0, R: o.R, biome: o.biome, fog: o.fog || 'FULL', difficulty: o.difficulty || 'normal',
@@ -335,8 +350,12 @@
     let v = HF.UNITS[u.type][kind][u.tier - 1] || HF.UNITS[u.type][kind].slice(-1)[0];
     if (u.type === 'CAB') { if (has(f, 'KNIGHTLY_ORDER')) v *= 2; if (kind === 'up' && has(f, 'CIV_TYPE_NOMAD')) v = Math.max(1, v - 1); }
     if ((u.type === 'INF' || u.type === 'ENG') && kind === 'up' && has(f, 'ASCETIC_COMMUNE')) v = Math.max(1, v - 1);
-    return v;
+    // Fase 3 (inflación): multiplicador de mantenimiento (redondeo + suelo 1)
+    const m = HF.multCoste(f, 'mantenimiento');
+    return m === 1 ? v : Math.max(1, HF.redondeoCoste(v * m));
   }
+  // Exportado para que la UI (describe) lea de la fuente central (regla 4).
+  HF.unitUpkeep = unitUpkeep;
   // Rutas comerciales: pares de asentamientos (PUEBLO/CIUDAD) unidos por una
   // calzada continua (tierra) o por agua (mar). Se eligen las parejas MÁS
   // LEJANAS de cada dominio y se guarda el camino completo para la caravana.
@@ -469,12 +488,7 @@
   function caravanBlocked(g, cellId, except) {
     const c = g.cells[cellId];
     if (!c) return true;
-    if (c.u) {
-      // Una unidad amiga (mismo dueño que la caravana) no bloquea el paso.
-      const owner = except && except.owner != null ? except.owner : null;
-      if (c.u.owner === owner) return false;
-      return true; // enemiga o neutral: bloquea
-    }
+    if (c.u) return true;
     if (c.fire > 0 || c.burn > 0) return true;
     return (g.caravans || []).some(k => k !== except && !k.dead && k.path[k.pos] === cellId);
   }
@@ -724,7 +738,6 @@
     ev(g, fromId, 'Urca de carga: ' + q + ' ' + (RES_ES[res] || res) + ' rumbo a ' + destName, 'info');
     // La repetición reconstruye la partida: registrar el envío manual.
     if (g.replayLog && !g.noReplay) g.replayLog.push([9, fromId, toId, res, q]);
-    recordAiAction(g, 'cargo', fromId, toId, res, q, abstractFor(g, 'cargo', fromId, toId, res, q));
     return { ok: true, qty: q };
   };
   // Destinos válidos para una carga: puertos propios (ciudad, pueblo o
@@ -759,7 +772,7 @@
     }
     // El comercio ya no da oro pasivo: las caravanas lo devengan al viajar y lo
     // entregan al llegar (HF.syncCaravans), o lo suelta quien las saquea.
-    return inc;
+    return HF.aplicarProduccion(inc, f);
   };
   HF.preview = (g, f, comp) => {
     const i = HF.income(g, f, comp), u = HF.upkeepOf(g, f, 'up', comp), ug = HF.upkeepOf(g, f, 'upGold', comp);
@@ -1082,7 +1095,7 @@
       // Coste exacto: 10% + 1 de comisión, redondeado hacia arriba. La capital
       // principal no paga comisión. Si no hay para el coste completo, NO se
       // transfiere nada: no se pueden inventar recursos ni cubrir a medias.
-      const gross = noFee ? need : Math.ceil(need * (1 + fee) + 1);
+      const gross = noFee ? need : HF.redondeoCoste(need * (1 + fee) + 1);
       if (available < gross) return 0;
       const credit = need;
       let left = gross;
@@ -1352,6 +1365,28 @@
     const expiredEng = [];
     for (const c of g.cells) if (c && c.u && c.u.owner === f.id && c.u.type === 'ENG' &&
       (c.u.supply | 0) <= 0 && c.o === -1 && !c.sup) expiredEng.push(c);
+    // Fase 3 (inflación): (a) avanzar reconversión, (b) medir métrica,
+    // (c) actualizar I_t — todo antes de settle.
+    if (HF.configInflacion && typeof HF.calcularMetricaInflacion === 'function') {
+      for (const c of g.cells) {
+        if (c && c.o === f.id && (c.reconversionRestante | 0) > 0) c.reconversionRestante--;
+      }
+      const m = HF.calcularMetricaInflacion(g, f);
+      f.metricaInflacion = m;
+      const I = HF.actualizarI_t(f);
+      if (HF.configInflacion.enabled && HF.telemetry && typeof HF.telemetry.reportEvent === 'function') {
+        HF.telemetry.reportEvent('inflacion_metrica', {
+          turn: g.turn,
+          faction: f.id,
+          emisoresValidos: m.emisoresValidos,
+          totalCasillas: m.totalCasillas,
+          casillasCubiertasPropias: m.casillasCubiertasPropias,
+          casillasEnInflacion: m.casillasEnInflacion,
+          ratioInflacion: m.ratioInflacion,
+          inflacion: I
+        });
+      }
+    }
     settle(g, f);
     // La carga dura exactamente N turnos incomunicados (config.engineer).
     for (const c of isoEng) {
@@ -2026,7 +2061,7 @@
     } else if (opt.k === 'move') {
       if (human) snap(g);
       const wasOwn = c.o === u.owner, safe = t.o === u.owner;
-      t.u = u; vacate(); u.mv = 0; u.retreat = 0;
+      t.u = u; vacate(); u.mv = u.mv > 1 ? u.mv - 1 : 0; u.retreat = 0;
       visitTomb(g, u, t, f);
       if (u.type === 'SIE') u.at = 0;
       // A3.3.2 · SCORCHED_EARTH: retirarse de una casilla propia hacia territorio seguro la deja en cenizas
@@ -2184,6 +2219,17 @@
       pay(f, opt.prov, opt.cost);
       if (t.u) kill(g, t, human);
       t.o = u.owner; t.cap = 0; t.conq = true; t.deg = 0; t.tomb = 0; t.noCamp = 0; g._trade = null;
+      // Fase 2 (inflación): al absorber un territorio rival arranca la reconversión.
+      t.reconversionRestante = HF.configInflacion.reconversionTurnosBase;
+      // Telemetría de inicio de reconversión (no rompe el juego si falla).
+      if (HF.telemetry && typeof HF.telemetry.reportEvent === 'function') {
+        try {
+          HF.telemetry.reportEvent('inflacion_reconversion_start', {
+            cell: t.i, turn: g.turn, faction: u.owner,
+            reconversionRestante: t.reconversionRestante
+          });
+        } catch (e) { /* la telemetría nunca rompe el juego */ }
+      }
       t.lastStand = 0; t.lastStandTurn = -1;
       if (t.wonder) { t.wonder = 0; if (wasOwner >= 0) g.f[wasOwner].wonderTurns = 0; }
       u.at = 0; u.mv = 0;
@@ -2239,41 +2285,6 @@
     return { ok: true, kind: opt.k };
   }
   // Grabador determinista: solo las acciones exitosas entran al log.
-  // Historial de acciones recientes para el aprendizaje secuencial de la IA.
-  // Usa la misma firma canónica que ai-learning.js (HF.aiActionSig) para que
-  // las secuencias en vivo coincidan con las aprendidas de los replays.
-  const recordAiAction = (g, kindName, from, to, extra1, extra2, abs) => {
-    if (!g || g.noReplay) return;
-    if (!g._recentActions) g._recentActions = [];
-    let sig;
-    if (HF.aiActionSig) sig = HF.aiActionSig(kindName, from, to, extra1, extra2);
-    else {
-      const p = [kindName];
-      if (from != null) p.push('f' + from);
-      if (to != null) p.push('t' + to);
-      if (extra1 != null) p.push('x1' + extra1);
-      if (extra2 != null) p.push('x2' + extra2);
-      sig = p.join(':');
-    }
-    g._recentActions.push(sig);
-    if (g._recentActions.length > 3) g._recentActions.shift();
-    if (abs) {
-      if (!g._recentActionsAbs) g._recentActionsAbs = [];
-      g._recentActionsAbs.push(abs);
-      if (g._recentActionsAbs.length > 3) g._recentActionsAbs.shift();
-    }
-    // Revisión monotónica: invalida la caché de firmas de ai-learning.
-    g._aiActionSeq = (g._aiActionSeq || 0) + 1;
-  };
-
-  // La firma abstracta debe calcularse ANTES de aplicar la acción: al mover,
-  // la casilla de origen deja de tener unidad y la etiqueta sería '?'.
-  const abstractFor = (g, kindName, from, to, extra1, extra2) => {
-    if (!HF.aiAbstractAction) return null;
-    try { return HF.aiAbstractAction(g, g.cur, kindName, from, to, extra1, extra2); }
-    catch (e) { return null; }
-  };
-
   HF.act = function (g, from, to, kind) {
     // DIPLOMACIA: Validar canAttack antes de cualquier acción militar
     // kind puede ser 'atk' (ataque), 'move' (movimiento a casilla enemiga), etc.
@@ -2294,14 +2305,8 @@
         }
       }
     }
-    const actExtra = kind && kind !== 'move' ? kind : null;
-    const abs = abstractFor(g, 'move', from, to, actExtra, null);
     const r = actRaw(g, from, to, kind);
-    if (r && r.ok) {
-      if (g.replayLog && !g.noReplay) g.replayLog.push(kind ? [1, from, to, kind] : [1, from, to]);
-      // Registrar sólo acciones que el motor aceptó.
-      recordAiAction(g, 'move', from, to, actExtra, null, abs);
-    }
+    if (r && r.ok && g.replayLog && !g.noReplay) g.replayLog.push(kind ? [1, from, to, kind] : [1, from, to]);
     return r;
   };
 
@@ -2366,15 +2371,17 @@
   HF.unitCost = (g, f, type) => {
     const c = Object.assign({}, HF.UNITS[type].cost);
     if (type === 'INF') {
-      if (has(f, 'GOV_FEUDAL_NOBILITY')) { c.gold = Math.ceil(c.gold * .8); c.food = Math.ceil(c.food * .8); }
-      if (has(f, 'MIL_LEVY_SWARM')) { c.gold = Math.ceil(c.gold / 2); c.food = Math.ceil(c.food / 2); }
+      if (has(f, 'GOV_FEUDAL_NOBILITY')) { c.gold = HF.redondeoCoste(c.gold * .8); c.food = HF.redondeoCoste(c.food * .8); }
+      if (has(f, 'MIL_LEVY_SWARM')) { c.gold = HF.redondeoCoste(c.gold / 2); c.food = HF.redondeoCoste(c.food / 2); }
     }
-    return c;
+    // Fase 3 (inflación): multiplicador de coste de unidades
+    return HF.aplicarCoste(c, f, 'unidades');
   };
   HF.buildCost = (g, f, b) => {
     const c = Object.assign({}, HF.BCOST[b]);
-    if ((b === B.PUEBLO || b === B.CIUDAD) && has(f, 'SERFDOM_CHAIN')) c.wood = Math.ceil(c.wood / 2);
-    return c;
+    if ((b === B.PUEBLO || b === B.CIUDAD) && has(f, 'SERFDOM_CHAIN')) c.wood = HF.redondeoCoste(c.wood / 2);
+    // Fase 3 (inflación): multiplicador por categoría (caminos pesan menos)
+    return HF.aplicarCoste(c, f, b === B.CAMINO ? 'caminos' : 'edificios');
   };
   const clampTier = t => Math.max(1, Math.min(3, t | 0 || 1));
   // El Ingeniero es nivel único: cualquier petición de tier superior se
@@ -2392,10 +2399,6 @@
     const f = g.f[g.cur], out = new Map(), def = HF.UNITS[type];
     if (!def) return out;
     const t = unitTier(type, tier);
-    if (type === 'ENG' && HF.CFG.engineer && HF.CFG.engineer.singleTier) {
-      const existingEng = g.cells.some(c => c && c.u && c.u.type === 'ENG' && c.u.owner === f.id);
-      if (existingEng) return out;
-    }
     if (t > 2 && has(f, 'ASCETIC_COMMUNE')) return out;
     const gr = grid(g), srcs = g.cells.filter(c => c && c.o === f.id && c.sup && def.from.indexOf(c.b) >= 0);
     if (!srcs.length) return out;
@@ -2426,11 +2429,6 @@
   function recruitRaw(g, type, ci, comp, tier) {
     const f = g.f[g.cur], t = unitTier(type, tier);
     if (g.over) return { ok: false, msg: 'Partida terminada' };
-    // Sólo puede haber un Ingeniero simultáneo por facción
-    if (type === 'ENG' && HF.CFG.engineer && HF.CFG.engineer.singleTier) {
-      const existingEng = g.cells.some(c => c && c.u && c.u.type === 'ENG' && c.u.owner === f.id);
-      if (existingEng) return { ok: false, msg: 'Ya tienes un Ingeniero en activo' };
-    }
     if (t > 2 && has(f, 'ASCETIC_COMMUNE')) return { ok: false, msg: 'El dogma ascético prohíbe el Tier 3' };
     const comps = recruitScan(g, type, t).get(ci);
     if (!comps || (comp != null && comps.indexOf(comp) < 0)) return { ok: false, msg: 'Casilla no válida o provincia sin recursos' };
@@ -2450,16 +2448,10 @@
     return { ok: true };
   }
   HF.recruit = function (g, type, ci, comp, tier) {
-    const safeComp = comp == null ? null : comp;
-    const safeTier = tier != null && tier > 1 ? tier : null;
-    const abs = abstractFor(g, 'recruit', type, ci, safeComp, safeTier);
     const r = recruitRaw(g, type, ci, comp, tier);
-    if (r && r.ok) {
-      if (g.replayLog && !g.noReplay) {
-        const t = tier || 1;
-        g.replayLog.push(t > 1 ? [3, type, ci, safeComp, t] : [3, type, ci, safeComp]);
-      }
-      recordAiAction(g, 'recruit', type, ci, safeComp, safeTier, abs);
+    if (r && r.ok && g.replayLog && !g.noReplay) {
+      const t = tier || 1;
+      g.replayLog.push(t > 1 ? [3, type, ci, comp == null ? null : comp, t] : [3, type, ci, comp == null ? null : comp]);
     }
     return r;
   };
@@ -2492,13 +2484,8 @@
     return { ok: true };
   }
   HF.build = function (g, b, ci) {
-    const abs = abstractFor(g, 'build', b, ci, null, null);
     const r = buildRaw(g, b, ci);
-    if (r && r.ok) {
-      const comp = g.cells[ci] ? g.cells[ci].comp : null;
-      if (g.replayLog && !g.noReplay) g.replayLog.push([2, b, ci, comp]);
-      recordAiAction(g, 'build', b, ci, comp, null, abs);
-    }
+    if (r && r.ok && g.replayLog && !g.noReplay) g.replayLog.push([2, b, ci, g.cells[ci] ? g.cells[ci].comp : null]);
     return r;
   };
   // Expansión acuario: préstamo de emergencia desde la capital.
@@ -2518,12 +2505,8 @@
     return { ok: true, amount: HF.CFG.loan.amount, turns: HF.CFG.loan.turns, perTurn: HF.CFG.loan.perTurn };
   }
   HF.loan = function (g, ci) {
-    const abs = abstractFor(g, 'loan', ci, null, null, null);
     const r = loanRaw(g, ci);
-    if (r && r.ok) {
-      if (g.replayLog && !g.noReplay) g.replayLog.push([5, ci]);
-      recordAiAction(g, 'loan', ci, null, null, null, abs);
-    }
+    if (r && r.ok && g.replayLog && !g.noReplay) g.replayLog.push([5, ci]);
     return r;
   };
 
@@ -2551,7 +2534,7 @@
     const comp = HF.provOf(g, f, c), s = stockOf(f, comp);
     if (!s) return { ok: false, msg: 'La capital no tiene tesorería conectada' };
     const exact = Math.round(q.rate * qty * 1000) / 1000;
-    const cost = Math.ceil(exact);
+    const cost = HF.redondeoCoste(exact);
     if ((s.gold || 0) < cost) return { ok: false, msg: 'La capital no tiene oro suficiente' };
     if (f.human && !g.noReplay) snap(g);
     s.gold -= cost;
@@ -2561,20 +2544,21 @@
     if (f.human) ev(g, ci, 'Banca: +' + qty + ' ' + RN[target] + ' por ' + cost + ' oro', 'good');
     HF.updateFog(g);
     if (g.replayLog && !g.noReplay) g.replayLog.push([10, target, qty, ci]);
-    recordAiAction(g, 'bank', target, qty, ci, null, abstractFor(g, 'bank', target, qty, ci, null));
     return { ok: true, cost: cost, exact: exact, qty: qty, target: target, rate: q.rate };
   };
 
   // ---------- niebla ----------
   HF.updateFog = function (g, seat) {
+    console.log('[engine] updateFog - fog:', g.fog, 'fogMap:', g.fogMap ? 'exists' : 'null', 'cells:', g.cells ? g.cells.length : 0);
     // En red cada cliente calcula su propia niebla; el estado serializado no la
     // incluye. `seat` permite forzar una facción concreta.
     const me = seat == null ? (g.mySeat || 0) : seat;
     const n = g.cells.length;
     if (!g.fogMap) g.fogMap = new Int8Array(n);
     if (g.fog === 'NONE') { g.fogMap.fill(2); return; }
+    if (g.fog === 'EXPLORED') { g.fogMap.fill(1); }
     const gr = grid(g);
-    for (let i = 0; i < n; i++) if (g.fogMap[i] === 2) g.fogMap[i] = g.fog === 'EXPLORED' ? 1 : 1;
+    for (let i = 0; i < n; i++) if (g.fogMap[i] === 2) g.fogMap[i] = g.fog === 'EXPLORED' ? 1 : 0;
     const mark = (c, r) => { for (const d of gr.list) if (HF.hexDist(c, d) <= r) g.fogMap[d.i] = 2; };
     for (const c of gr.list) {
       const x = g.cells[c.i];
@@ -2585,6 +2569,11 @@
       if (r) mark(x, r);
     }
     if (g.fog === 'EXPLORED') { /* el terreno descubierto se mantiene visible aunque sin unidades enemigas */ }
+    // Log final de estado de niebla
+    const fogMap = g.fogMap || new Int8Array(n);
+    const count = { 0: 0, 1: 0, 2: 0 };
+    for (let i = 0; i < n; i++) count[fogMap[i]] = (count[fogMap[i]] || 0) + 1;
+    console.log('[engine] updateFog final - fogMap state:', count);
   };
   HF.visible = (g, i) => g.fog === 'NONE' || (g.fogMap && g.fogMap[i] === 2);
   // Primer contacto: dos unidades de bandos distintos se encuentran (a 1
@@ -2692,35 +2681,7 @@
     return seconds + ' s';
   };
   HF.recordTimeline = g => {
-    if (!g) return;
-    if (!Array.isArray(g.timeline)) g.timeline = [];
-    // Fase A: contadores ligeros por turno. `terr` incluye mar (compatibilidad);
-    // `land` mide solo tierra y `cities` cuenta ciudades, que es lo que necesita
-    // la medición de ritmo. No se guardan las casillas completas.
-    const land = g.f.map(() => 0);
-    const cities = g.f.map(() => 0);
-    for (const c of (g.cells || [])) {
-      if (!c || !(c.o >= 0) || c.o >= g.f.length) continue;
-      if (c.t !== T.MAR) land[c.o]++;
-      if (c.b === B.CIUDAD) cities[c.o]++;
-    }
-    const row = {
-      t: g.turn,
-      terr: g.f.map(f => HF.territory(g, f.id)),
-      land: land,
-      cities: cities,
-      gold: g.f.map(f => f.gold),
-      units: g.f.map(f => g.cells.filter(c => c && c.u && c.u.owner === f.id).length)
-    };
-    // `finish()` puede volver a registrar el mismo turno que `roundEnd()`.
-    // Se reemplaza la entrada existente y se limpian duplicados antiguos para
-    // que la serie tenga un solo punto por turno.
-    let i = g.timeline.findIndex(x => x && x.t === row.t);
-    if (i >= 0) g.timeline[i] = row;
-    else { g.timeline.push(row); i = g.timeline.length - 1; }
-    for (let j = g.timeline.length - 1; j >= 0; j--) {
-      if (j !== i && g.timeline[j] && g.timeline[j].t === row.t) g.timeline.splice(j, 1);
-    }
+    g.timeline.push({ t: g.turn, terr: g.f.map(f => HF.territory(g, f.id)), gold: g.f.map(f => f.gold), units: g.f.map(f => g.cells.filter(c => c && c.u && c.u.owner === f.id).length) });
   };
 
   // ---------- turnos ----------
@@ -3012,6 +2973,8 @@
     if (HF.Diplomacy) { try { HF.Diplomacy.ensure(g); } catch (e) { if (HF.dipError) HF.dipError('serialize', e); } }
     for (const k of Object.keys(g)) if (k[0] !== '_' && k !== 'undo' && k !== 'fogMap' && k !== 'isReplay' && k !== 'noReplay') o[k] = g[k];
     if (HF.Diplomacy && HF.Diplomacy.plainFaction) o.f = g.f.map(HF.Diplomacy.plainFaction);
+    // Inflación acumulada por jugador (Fase 3). Se guardan 0 por defecto si no hay.
+    if (Array.isArray(o.f)) for (const f of o.f) f.inflacion = f.inflacion != null ? f.inflacion : 0;
     // La identidad del historial debe sobrevivir al guardar/reanudar.
     if (g.replayId) o.replayId = g.replayId;
     if (g.replayCreatedAt) o.replayCreatedAt = g.replayCreatedAt;
@@ -3021,7 +2984,8 @@
       if (!c) return null;
       const d = { i: c.i, q: c.q, r: c.r };
       for (const k of ['t', 'res', 'b', 'o', 'cap', 'tomb', 'deg', 'sup', 'conq',
-        'burn', 'fire', 'wonder', 'wonderAt', 'lastStand', 'lastStandTurn', 'builtTurn', 'firedTurn', 'noCamp', 'iso', 'autoCampTurn', 'city', 'br', 'brOwner', 'brTurn']) if (c[k]) d[k] = c[k];
+        'burn', 'fire', 'wonder', 'wonderAt', 'lastStand', 'lastStandTurn', 'builtTurn', 'firedTurn', 'noCamp', 'iso', 'autoCampTurn', 'city', 'br', 'brOwner', 'brTurn',
+        'reconversionRestante']) if (c[k]) d[k] = c[k];
       // El dueño 0 es un valor válido: se guarda aparte de la lista anterior.
       if (c.tombOwner != null) d.tombOwner = c.tombOwner;
       if (c.tombUnit) d.tombUnit = c.tombUnit;
@@ -3076,6 +3040,14 @@
       throw new Error('Guardado incompatible');
     }
     const g = Object.assign({}, o); g.undo = []; g._resumed = true;
+    for (const f of g.f) {
+      if (f.starvationsInduced == null) f.starvationsInduced = 0;
+      if (f.wonderCell == null) f.wonderCell = -1;
+      if (f.wonderTurns == null) f.wonderTurns = 0;
+      if (f.loan == null || !(f.loan.turns > 0)) f.loan = null;
+    }
+    // Inflación acumulada por jugador (Fase 3). Se restaura si se guardó.
+    for (const f of g.f) { f.inflacion = o.f.inflacion != null ? o.f.inflacion : 0; }
     for (const f of g.f) {
       if (f.starvationsInduced == null) f.starvationsInduced = 0;
       if (f.wonderCell == null) f.wonderCell = -1;
@@ -3137,4 +3109,6 @@
     if (okc) s++;
     return s;
   };
+  // Exponer startTurn para que el replay pueda inicializar el primer turno correctamente
+  HF.startTurn = startTurn;
 })(typeof window !== 'undefined' ? window : globalThis);

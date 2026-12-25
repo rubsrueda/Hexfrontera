@@ -1,555 +1,239 @@
+/**
+ * Tutorial Sugerencias - Módulo Principal de Integración
+ * 
+ * Orquesta el sistema completo:
+ * 1. Carga el bundle JSON de flujos al iniciar sesión (embebido para file://)
+ * 2. Evalúa flujos por prioridad tras cada acción del jugador
+ * 3. Ejecuta acciones de UI para la sugerencia ganadora
+ * 4. Gestiona ciclo de vida (activar/desactivar, limpieza)
+ * 
+ * DEBUG: Console logging extensivo para diagnosticar el flujo
+ */
+
 (function () {
-  const T = HF.T;
-  const RES = HF.RES;
-  const B = HF.B;
-  const P = 0;
+    'use strict';
 
-  // ============================================
-  // ESTADO EN MEMORIA - Se carga una vez al iniciar partida
-  // No se consulta SQL en cada clic
-  // ============================================
-  let REGLAS_ACTIVAS = [];      // Lista de reglas cargadas desde SQL
-  let ESTADO_JUGADOR = null;    // Estado actual del jugador en memoria
-  let SUGERENCIA_ACTIVA = false; // Interruptor global (showIntroCrawl)
+    const HF = window.HF || (window.HF = {});
 
-  // ============================================
-  // FUNCIONES DE EVALUACIÓN DE CONDICIONES (37 condiciones)
-  // Cada condición es una función pura que recibe (g, estado) y devuelve bool
-  // ============================================
-  const CONDICIONES = {
-    // 1
-    'unidad_seleccionada_y_puede_mover': (g, estado) => {
-      const sel = HF.getSelectedCell ? HF.getSelectedCell() : -1;
-      if (sel < 0) return false;
-      const c = g.cells[sel];
-      return c && c.u && c.u.owner === P && c.u.mv > 0;
-    },
-    // 2
-    'siguiente_unidad_libre': (g, estado) => {
-      if (!estado) return false;
-      return estado.unidades_sin_mover > 0;
-    },
-    // 3
-    'movimiento_a_casilla': (g, estado) => {
-      const sel = HF.getSelectedCell ? HF.getSelectedCell() : -1;
-      if (sel < 0) return false;
-      return true; // El destino válido se verifica al ejecutar
-    },
-    // 4
-    'unidad_bloqueando_frente': (g, estado) => {
-      // Unidad propia que bloquea paso o recurso de otra
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.u && c.u.owner === P && c.u.mv > 0) {
-          // Ver si hay casilla propia adyacente con recurso o unidad enemiga
-          for (let j = 0; j < g.cells.length; j++) {
-            const o = g.cells[j];
-            if (o && o.o === P && Math.abs(i - j) === 1) {
-              if (o.res && o.res !== RES.NINGUNO) return true;
-              if (o.u && o.u.owner !== P && o.u.owner !== -1) return true;
-            }
-          }
+    // ============================================
+    // ESTADO DEL MÓDULO
+    // ============================================
+    let flowsData = null;
+    let activeFlows = [];
+    let isActive = false;
+    let lastSuggestion = null;
+    let evaluatorReady = false;
+    let debugMode = true;
+
+    function dlog(...args) { if (debugMode) console.log('[tutorial]', ...args); }
+    function dwarn(...args) { if (debugMode) console.warn('[tutorial]', ...args); }
+    function derror(...args) { if (debugMode) console.error('[tutorial]', ...args); }
+
+    // ============================================
+    // BUNDLE EMBEBIDO (evita fetch CORS en file://)
+    // ============================================
+    const EMBEDDED_BUNDLE = {"version":"1.0","description":"Catálogo de flujos de tutorial validado para Federati. Cargar como bundle JSON al iniciar sesión.","dominios":[{"codigo":"movimiento","nombre_legible":"Movimiento y exploración","alcance":"tablero","descripcion":"Selección, ruta, bloqueo, niebla, peligro"},{"codigo":"construccion","nombre_legible":"Construcción","alcance":"tablero","descripcion":"Bastión, ciudad, camino, elegibilidad de casilla"},{"codigo":"reclutamiento","nombre_legible":"Reclutamiento","alcance":"tablero","descripcion":"Infantería, arquero, ingeniero, cupo y spawn"},{"codigo":"combate","nombre_legible":"Combate","alcance":"tablero","descripcion":"Contacto enemigo, frente"},{"codigo":"banca","nombre_legible":"Banca","alcance":"economía","descripcion":"Déficit, excedente e intercambios en provincia"},{"codigo":"puertos","nombre_legible":"Envío entre puertos","alcance":"economía","descripcion":"Puerto origen/destino, excedente y ruta marítima"},{"codigo":"veteranía","nombre_legible":"Veteranía","alcance":"turno","descripcion":"Evolución de tier"}],"acciones":[{"codigo":"limpiar_resaltados","tipo":"ui","nombre_legible":"Limpiar resaltados","descripcion":"Limpia resaltados anteriores antes de pintar los nuevos","parametros_requeridos":{},"activa":true},{"codigo":"resaltar_casilla","tipo":"ui","nombre_legible":"Resaltar casilla","descripcion":"Resalta una o varias casillas","parametros_requeridos":{"casilla_ids":"array<number>|'AUTO'"},"activa":true},{"codigo":"mostrar_animacion","tipo":"ui","nombre_legible":"Mostrar animación","descripcion":"Anima la relación origen → destino","parametros_requeridos":{"from_id":"number","to_id":"number"},"activa":true},{"codigo":"crear_burbuja","tipo":"ui","nombre_legible":"Crear burbuja","descripcion":"Muestra el mensaje de sugerencia","parametros_requeridos":{"texto":"string","casilla_id":"number?"},"activa":true},{"codigo":"ocultar_burbuja","tipo":"ui","nombre_legible":"Ocultar burbuja","descripcion":"Cierra burbujas previas cuando cambia el estado","parametros_requeridos":{},"activa":true}],"condiciones":[{"id":1,"codigo":"unidad_seleccionada_y_puede_mover","nombre_legible":"Unidad seleccionada con movimiento","descripcion":"Unidad propia seleccionada con movimiento y al menos un destino legal","activa":true},{"id":2,"codigo":"siguiente_unidad_libre","nombre_legible":"Unidad libre","descripcion":"Queda alguna unidad propia sin mover en el turno","activa":true},{"id":3,"codigo":"movimiento_a_casilla","nombre_legible":"Movimiento a casilla","descripcion":"El destino elegido es alcanzable en el turno actual","activa":true},{"id":4,"codigo":"unidad_bloqueando_frente","nombre_legible":"Unidad bloqueando frente","descripcion":"Unidad propia bloquea el paso o recurso de otra","activa":true},{"id":5,"codigo":"casilla_en_niebla","nombre_legible":"Casilla en niebla","descripcion":"Hay casillas cercanas aún bajo niebla","activa":true},{"id":6,"codigo":"unidad_en_zona_peligro","nombre_legible":"Unidad en zona de peligro","descripcion":"Unidad expuesta a ataque rival en el siguiente turno","activa":true},{"id":7,"codigo":"casilla_trigo_libre","nombre_legible":"Casilla de trigo libre","descripcion":"Existe casilla de trigo sin conquistar alcanzable","activa":true},{"id":8,"codigo":"casilla_oro_libre","nombre_legible":"Casilla de oro libre","descripcion":"Existe casilla de oro sin conquistar alcanzable","activa":true},{"id":9,"codigo":"casilla_madera_libre","nombre_legible":"Casilla de madera libre","descripcion":"Existe casilla de madera sin conquistar alcanzable","activa":true},{"id":10,"codigo":"casilla_arbol_libre","nombre_legible":"Casilla de árbol libre","descripcion":"Existe casilla con árbol aprovechable o despejable","activa":true},{"id":11,"codigo":"arbol_bloqueando_recurso_propio","nombre_legible":"Árbol bloqueando recurso propio","descripcion":"Un árbol bloquea producción o acceso a recurso propio","activa":true},{"id":12,"codigo":"recursos_suficientes_para_bastion","nombre_legible":"Recursos para bastión","descripcion":"Recursos reales suficientes para bastión","activa":true},{"id":13,"codigo":"recursos_suficientes_para_ciudad","nombre_legible":"Recursos para ciudad","descripcion":"Recursos reales suficientes para ciudad","activa":true},{"id":14,"codigo":"recursos_suficientes_para_camino","nombre_legible":"Recursos para camino","descripcion":"Recursos reales suficientes para camino","activa":true},{"id":15,"codigo":"casilla_elegible_ciudad","nombre_legible":"Casilla elegible para ciudad","descripcion":"Existe casilla válida para fundar ciudad","activa":true},{"id":16,"codigo":"casilla_elegible_camino","nombre_legible":"Casilla elegible para camino","descripcion":"Existe casilla válida para conectar con camino","activa":true},{"id":17,"codigo":"recurso_propio_aislado_sin_camino","nombre_legible":"Recurso propio aislado sin camino","descripcion":"Recurso propio sin conexión vial","activa":true},{"id":18,"codigo":"casilla_adyacente_a_frontera_propia","nombre_legible":"Casilla adyacente a frontera propia","descripcion":"Casilla lindante con frontera propia disponible para ampliar","activa":true},{"id":19,"codigo":"recursos_suficientes_para_infanteria","nombre_legible":"Recursos para infantería","descripcion":"Recursos reales suficientes para infantería","activa":true},{"id":20,"codigo":"recursos_suficientes_para_arquero","nombre_legible":"Recursos para arquero","descripcion":"Recursos reales suficientes para arquero","activa":true},{"id":21,"codigo":"casilla_disponible_crear_unidad","nombre_legible":"Casilla disponible para reclutar","descripcion":"Casilla válida a distancia de edificio para reclutar","activa":true},{"id":22,"codigo":"recurso_principal_cubierto_recluta","nombre_legible":"Recurso principal cubierto para reclutar","descripcion":"El recurso base del tipo de unidad está cubierto","activa":true},{"id":23,"codigo":"deficit_trigo_en_provincia","nombre_legible":"Déficit de trigo en provincia","descripcion":"Falta trigo en la provincia respecto al umbral","activa":true},{"id":24,"codigo":"deficit_oro_en_provincia","nombre_legible":"Déficit de oro en provincia","descripcion":"Falta oro en la provincia respecto al umbral","activa":true},{"id":25,"codigo":"deficit_madera_en_provincia","nombre_legible":"Déficit de madera en provincia","descripcion":"Falta madera en la provincia respecto al umbral","activa":true},{"id":26,"codigo":"produce_trigo","nombre_legible":"Produce trigo","descripcion":"Jugador tiene al menos 1 casilla propia con trigo","activa":true},{"id":27,"codigo":"produce_oro","nombre_legible":"Produce oro","descripcion":"Jugador tiene al menos 1 casilla propia con oro","activa":true},{"id":28,"codigo":"produce_madera","nombre_legible":"Produce madera","descripcion":"Jugador tiene al menos 1 casilla propia con madera","activa":true},{"id":29,"codigo":"puerto_existente","nombre_legible":"Puerto existente","descripcion":"Existe al menos un puerto propio en el mapa","activa":true},{"id":30,"codigo":"barco_enemigo_visible_en_agua","nombre_legible":"Barco enemigo visible en agua","descripcion":"Unidad naval rival detectada en radio marítimo","activa":true},{"id":31,"codigo":"costa_sin_cobertura_naval","nombre_legible":"Costa sin cobertura naval","descripcion":"Tramo costero propio sin barco patrullando","activa":true},{"id":32,"codigo":"contacto_enemigo","nombre_legible":"Contacto con enemigo","descripcion":"Frontera o unidad propia en contacto con el rival","activa":true},{"id":33,"codigo":"enemigo_en_rango_ataque","nombre_legible":"Enemigo en rango de ataque","descripcion":"Hay objetivo enemigo alcanzable por unidad seleccionada","activa":true},{"id":34,"codigo":"hp_objetivo_menor_o_igual_dano","nombre_legible":"HP enemigo menor o igual daño","descripcion":"El golpe estimado basta para eliminar al objetivo","activa":true},{"id":35,"codigo":"unidad_aliada_adyacente_objetivo","nombre_legible":"Unidad aliada adyacente objetivo","descripcion":"Hay unidad aliada tocando al objetivo para apoyo","activa":true},{"id":36,"codigo":"objetivo_enemigo_asedio_o_rango","nombre_legible":"Objetivo enemigo asedio o rango","descripcion":"El objetivo rival es unidad de asedio o distancia","activa":true},{"id":37,"codigo":"unidad_propia_con_bono_terreno","nombre_legible":"Unidad propia con bono terreno","descripcion":"La casilla actual otorga bonificador defensivo u ofensivo","activa":true},{"id":38,"codigo":"unidad_rival_en_casilla_recurso","nombre_legible":"Unidad rival en casilla recurso","descripcion":"Unidad enemiga ocupando casilla de recurso explotable","activa":true},{"id":39,"codigo":"unidad_defensora_en_casilla_clave","nombre_legible":"Unidad defensora en casilla clave","descripcion":"Unidad propia defendiendo casilla estratégica o frontera","activa":true},{"id":40,"codigo":"unidad_veterana_puede_evolucionar","nombre_legible":"Unidad veterana puede evolucionar","descripcion":"Unidad propia alcanzó el umbral de ascenso","activa":true}],"flujos":[{"codigo_flujo":"FLW-01","dominio":"reclutamiento","prioridad":1,"solo_ui":true,"mensaje_jugador":"Recluta una nueva Infantería en una casilla propia.","mensaje_key":"tutorial.flw01","activa":true,"condiciones":[{"condicion_id":"recursos_suficientes_para_infanteria","esperado":true},{"condicion_id":"casilla_disponible_crear_unidad","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_SPAWN"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw01","casilla_id":"AUTO_SPAWN"}}]},{"codigo_flujo":"FLW-02","dominio":"movimiento","prioridad":2,"solo_ui":true,"mensaje_jugador":"Mueve tu unidad a una casilla de trigo.","mensaje_key":"tutorial.flw02","activa":true,"condiciones":[{"condicion_id":"unidad_seleccionada_y_puede_mover","esperado":true},{"condicion_id":"casilla_trigo_libre","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_TRIGO"}},{"orden":3,"accion_id":"mostrar_animacion","parametros":{"from_id":"AUTO_SELECTED","to_id":"AUTO_TRIGO"}},{"orden":4,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw02","casilla_id":"AUTO_TRIGO"}}]},{"codigo_flujo":"FLW-03","dominio":"reclutamiento","prioridad":3,"solo_ui":true,"mensaje_jugador":"Recluta otra Infantería en una casilla propia.","mensaje_key":"tutorial.flw03","activa":true,"condiciones":[{"condicion_id":"recursos_suficientes_para_infanteria","esperado":true},{"condicion_id":"casilla_disponible_crear_unidad","esperado":true},{"condicion_id":"siguiente_unidad_libre","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_SPAWN"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw03","casilla_id":"AUTO_SPAWN"}}]},{"codigo_flujo":"FLW-04","dominio":"movimiento","prioridad":4,"solo_ui":true,"mensaje_jugador":"Mueve la nueva Infantería a una casilla de trigo.","mensaje_key":"tutorial.flw04","activa":true,"condiciones":[{"condicion_id":"unidad_seleccionada_y_puede_mover","esperado":true},{"condicion_id":"casilla_trigo_libre","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_TRIGO"}},{"orden":3,"accion_id":"mostrar_animacion","parametros":{"from_id":"AUTO_SELECTED","to_id":"AUTO_TRIGO"}},{"orden":4,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw04","casilla_id":"AUTO_TRIGO"}}]},{"codigo_flujo":"FLW-05","dominio":"reclutamiento","prioridad":5,"solo_ui":true,"mensaje_jugador":"Recluta otra Infantería en una casilla propia.","mensaje_key":"tutorial.flw05","activa":true,"condiciones":[{"condicion_id":"recursos_suficientes_para_infanteria","esperado":true},{"condicion_id":"casilla_disponible_crear_unidad","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_SPAWN"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw05","casilla_id":"AUTO_SPAWN"}}]},{"codigo_flujo":"FLW-06","dominio":"movimiento","prioridad":6,"solo_ui":true,"mensaje_jugador":"Mueve la nueva Infantería a una casilla de trigo.","mensaje_key":"tutorial.flw06","activa":true,"condiciones":[{"condicion_id":"unidad_seleccionada_y_puede_mover","esperado":true},{"condicion_id":"casilla_trigo_libre","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_TRIGO"}},{"orden":3,"accion_id":"mostrar_animacion","parametros":{"from_id":"AUTO_SELECTED","to_id":"AUTO_TRIGO"}},{"orden":4,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw06","casilla_id":"AUTO_TRIGO"}}]},{"codigo_flujo":"FLW-07","dominio":"reclutamiento","prioridad":7,"solo_ui":true,"mensaje_jugador":"Recluta otra Infantería en una casilla propia.","mensaje_key":"tutorial.flw07","activa":true,"condiciones":[{"condicion_id":"recursos_suficientes_para_infanteria","esperado":true},{"condicion_id":"casilla_disponible_crear_unidad","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_SPAWN"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw07","casilla_id":"AUTO_SPAWN"}}]},{"codigo_flujo":"FLW-08","dominio":"movimiento","prioridad":8,"solo_ui":true,"mensaje_jugador":"Mueve la nueva Infantería a una casilla de trigo.","mensaje_key":"tutorial.flw08","activa":true,"condiciones":[{"condicion_id":"unidad_seleccionada_y_puede_mover","esperado":true},{"condicion_id":"casilla_trigo_libre","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_TRIGO"}},{"orden":3,"accion_id":"mostrar_animacion","parametros":{"from_id":"AUTO_SELECTED","to_id":"AUTO_TRIGO"}},{"orden":4,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw08","casilla_id":"AUTO_TRIGO"}}]},{"codigo_flujo":"FLW-09","dominio":"reclutamiento","prioridad":9,"solo_ui":true,"mensaje_jugador":"Recluta otra Infantería en una casilla propia.","mensaje_key":"tutorial.flw09","activa":true,"condiciones":[{"condicion_id":"recursos_suficientes_para_infanteria","esperado":true},{"condicion_id":"casilla_disponible_crear_unidad","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_SPAWN"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw09","casilla_id":"AUTO_SPAWN"}}]},{"codigo_flujo":"FLW-10","dominio":"movimiento","prioridad":10,"solo_ui":true,"mensaje_jugador":"Mueve la nueva Infantería a una casilla de trigo.","mensaje_key":"tutorial.flw10","activa":true,"condiciones":[{"condicion_id":"unidad_seleccionada_y_puede_mover","esperado":true},{"condicion_id":"casilla_trigo_libre","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_TRIGO"}},{"orden":3,"accion_id":"mostrar_animacion","parametros":{"from_id":"AUTO_SELECTED","to_id":"AUTO_TRIGO"}},{"orden":4,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw10","casilla_id":"AUTO_TRIGO"}}]},{"codigo_flujo":"FLW-11","dominio":"reclutamiento","prioridad":11,"solo_ui":true,"mensaje_jugador":"Recluta otra Infantería en una casilla propia.","mensaje_key":"tutorial.flw11","activa":true,"condiciones":[{"condicion_id":"recursos_suficientes_para_infanteria","esperado":true},{"condicion_id":"casilla_disponible_crear_unidad","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_SPAWN"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw11","casilla_id":"AUTO_SPAWN"}}]},{"codigo_flujo":"FLW-12","dominio":"movimiento","prioridad":12,"solo_ui":true,"mensaje_jugador":"Mueve la nueva Infantería a una casilla de madera.","mensaje_key":"tutorial.flw12","activa":true,"condiciones":[{"condicion_id":"unidad_seleccionada_y_puede_mover","esperado":true},{"condicion_id":"casilla_madera_libre","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_MADERA"}},{"orden":3,"accion_id":"mostrar_animacion","parametros":{"from_id":"AUTO_SELECTED","to_id":"AUTO_MADERA"}},{"orden":4,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw12","casilla_id":"AUTO_MADERA"}}]},{"codigo_flujo":"FLW-13","dominio":"reclutamiento","prioridad":13,"solo_ui":true,"mensaje_jugador":"Recluta otra Infantería en una casilla propia.","mensaje_key":"tutorial.flw13","activa":true,"condiciones":[{"condicion_id":"recursos_suficientes_para_infanteria","esperado":true},{"condicion_id":"casilla_disponible_crear_unidad","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_SPAWN"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw13","casilla_id":"AUTO_SPAWN"}}]},{"codigo_flujo":"FLW-14","dominio":"movimiento","prioridad":14,"solo_ui":true,"mensaje_jugador":"Mueve la nueva Infantería a una casilla de oro.","mensaje_key":"tutorial.flw14","activa":true,"condiciones":[{"condicion_id":"unidad_seleccionada_y_puede_mover","esperado":true},{"condicion_id":"casilla_oro_libre","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_ORO"}},{"orden":3,"accion_id":"mostrar_animacion","parametros":{"from_id":"AUTO_SELECTED","to_id":"AUTO_ORO"}},{"orden":4,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw14","casilla_id":"AUTO_ORO"}}]},{"codigo_flujo":"FLW-15","dominio":"reclutamiento","prioridad":15,"solo_ui":true,"mensaje_jugador":"Recluta otra Infantería en una casilla propia.","mensaje_key":"tutorial.flw15","activa":true,"condiciones":[{"condicion_id":"recursos_suficientes_para_infanteria","esperado":true},{"condicion_id":"casilla_disponible_crear_unidad","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_SPAWN"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw15","casilla_id":"AUTO_SPAWN"}}]},{"codigo_flujo":"FLW-16","dominio":"movimiento","prioridad":16,"solo_ui":true,"mensaje_jugador":"Mueve la nueva Infantería a una casilla de madera.","mensaje_key":"tutorial.flw16","activa":true,"condiciones":[{"condicion_id":"unidad_seleccionada_y_puede_mover","esperado":true},{"condicion_id":"casilla_madera_libre","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_MADERA"}},{"orden":3,"accion_id":"mostrar_animacion","parametros":{"from_id":"AUTO_SELECTED","to_id":"AUTO_MADERA"}},{"orden":4,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw16","casilla_id":"AUTO_MADERA"}}]},{"codigo_flujo":"FLW-17","dominio":"reclutamiento","prioridad":17,"solo_ui":true,"mensaje_jugador":"Recluta otra Infantería en una casilla propia.","mensaje_key":"tutorial.flw17","activa":true,"condiciones":[{"condicion_id":"recursos_suficientes_para_infanteria","esperado":true},{"condicion_id":"casilla_disponible_crear_unidad","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_SPAWN"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw17","casilla_id":"AUTO_SPAWN"}}]},{"codigo_flujo":"FLW-18","dominio":"movimiento","prioridad":18,"solo_ui":true,"mensaje_jugador":"Mueve la nueva Infantería a una casilla de madera.","mensaje_key":"tutorial.flw18","activa":true,"condiciones":[{"condicion_id":"unidad_seleccionada_y_puede_mover","esperado":true},{"condicion_id":"casilla_madera_libre","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_MADERA"}},{"orden":3,"accion_id":"mostrar_animacion","parametros":{"from_id":"AUTO_SELECTED","to_id":"AUTO_MADERA"}},{"orden":4,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw18","casilla_id":"AUTO_MADERA"}}]},{"codigo_flujo":"FLW-19","dominio":"reclutamiento","prioridad":19,"solo_ui":true,"mensaje_jugador":"Recluta otra Infantería en una casilla propia.","mensaje_key":"tutorial.flw19","activa":true,"condiciones":[{"condicion_id":"recursos_suficientes_para_infanteria","esperado":true},{"condicion_id":"casilla_disponible_crear_unidad","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_SPAWN"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw19","casilla_id":"AUTO_SPAWN"}}]},{"codigo_flujo":"FLW-20","dominio":"movimiento","prioridad":20,"solo_ui":true,"mensaje_jugador":"Mueve la nueva Infantería a una casilla de madera.","mensaje_key":"tutorial.flw20","activa":true,"condiciones":[{"condicion_id":"unidad_seleccionada_y_puede_mover","esperado":true},{"condicion_id":"casilla_madera_libre","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_MADERA"}},{"orden":3,"accion_id":"mostrar_animacion","parametros":{"from_id":"AUTO_SELECTED","to_id":"AUTO_MADERA"}},{"orden":4,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw20","casilla_id":"AUTO_MADERA"}}]},{"codigo_flujo":"FLW-21","dominio":"reclutamiento","prioridad":21,"solo_ui":true,"mensaje_jugador":"Recluta otra Infantería en una casilla propia.","mensaje_key":"tutorial.flw21","activa":true,"condiciones":[{"condicion_id":"recursos_suficientes_para_infanteria","esperado":true},{"condicion_id":"casilla_disponible_crear_unidad","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_SPAWN"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw21","casilla_id":"AUTO_SPAWN"}}]},{"codigo_flujo":"FLW-22","dominio":"movimiento","prioridad":22,"solo_ui":true,"mensaje_jugador":"Mueve la nueva Infantería a una casilla de madera.","mensaje_key":"tutorial.flw22","activa":true,"condiciones":[{"condicion_id":"unidad_seleccionada_y_puede_mover","esperado":true},{"condicion_id":"casilla_madera_libre","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_MADERA"}},{"orden":3,"accion_id":"mostrar_animacion","parametros":{"from_id":"AUTO_SELECTED","to_id":"AUTO_MADERA"}},{"orden":4,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw22","casilla_id":"AUTO_MADERA"}}]},{"codigo_flujo":"FLW-23","dominio":"reclutamiento","prioridad":23,"solo_ui":true,"mensaje_jugador":"Recluta otra Infantería en una casilla propia.","mensaje_key":"tutorial.flw23","activa":true,"condiciones":[{"condicion_id":"recursos_suficientes_para_infanteria","esperado":true},{"condicion_id":"casilla_disponible_crear_unidad","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_SPAWN"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw23","casilla_id":"AUTO_SPAWN"}}]},{"codigo_flujo":"FLW-24","dominio":"movimiento","prioridad":24,"solo_ui":true,"mensaje_jugador":"Mueve la nueva Infantería a una casilla de oro.","mensaje_key":"tutorial.flw24","activa":true,"condiciones":[{"condicion_id":"unidad_seleccionada_y_puede_mover","esperado":true},{"condicion_id":"casilla_oro_libre","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_ORO"}},{"orden":3,"accion_id":"mostrar_animacion","parametros":{"from_id":"AUTO_SELECTED","to_id":"AUTO_ORO"}},{"orden":4,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw24","casilla_id":"AUTO_ORO"}}]},{"codigo_flujo":"FLW-25","dominio":"reclutamiento","prioridad":25,"solo_ui":true,"mensaje_jugador":"Recluta otra Infantería en una casilla propia.","mensaje_key":"tutorial.flw25","activa":true,"condiciones":[{"condicion_id":"recursos_suficientes_para_infanteria","esperado":true},{"condicion_id":"casilla_disponible_crear_unidad","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_SPAWN"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw25","casilla_id":"AUTO_SPAWN"}}]},{"codigo_flujo":"FLW-26","dominio":"movimiento","prioridad":26,"solo_ui":true,"mensaje_jugador":"Mueve la nueva Infantería a una casilla de madera.","mensaje_key":"tutorial.flw26","activa":true,"condiciones":[{"condicion_id":"unidad_seleccionada_y_puede_mover","esperado":true},{"condicion_id":"casilla_madera_libre","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_MADERA"}},{"orden":3,"accion_id":"mostrar_animacion","parametros":{"from_id":"AUTO_SELECTED","to_id":"AUTO_MADERA"}},{"orden":4,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw26","casilla_id":"AUTO_MADERA"}}]},{"codigo_flujo":"FLW-27","dominio":"banca","prioridad":27,"solo_ui":true,"mensaje_jugador":"Déficit de trigo: revisa intercambio en banca","mensaje_key":"tutorial.flw27","activa":true,"condiciones":[{"condicion_id":"deficit_trigo_en_provincia","esperado":true},{"condicion_id":"produce_trigo","esperado":true},{"condicion_id":"recursos_suficientes_para_camino","esperado":false}],"acciones":[{"orden":1,"accion_id":"ocultar_burbuja","parametros":{}},{"orden":2,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw27","casilla_id":"AUTO_CAPITAL"}}]},{"codigo_flujo":"FLW-28","dominio":"banca","prioridad":28,"solo_ui":true,"mensaje_jugador":"Déficit de oro: revisa intercambio en banca","mensaje_key":"tutorial.flw28","activa":true,"condiciones":[{"condicion_id":"deficit_oro_en_provincia","esperado":true},{"condicion_id":"produce_oro","esperado":true},{"condicion_id":"recursos_suficientes_para_camino","esperado":false}],"acciones":[{"orden":1,"accion_id":"ocultar_burbuja","parametros":{}},{"orden":2,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw28","casilla_id":"AUTO_CAPITAL"}}]},{"codigo_flujo":"FLW-29","dominio":"banca","prioridad":29,"solo_ui":true,"mensaje_jugador":"Déficit de madera: revisa intercambio en banca","mensaje_key":"tutorial.flw29","activa":true,"condiciones":[{"condicion_id":"deficit_madera_en_provincia","esperado":true},{"condicion_id":"produce_madera","esperado":true},{"condicion_id":"recursos_suficientes_para_camino","esperado":false}],"acciones":[{"orden":1,"accion_id":"ocultar_burbuja","parametros":{}},{"orden":2,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw29","casilla_id":"AUTO_CAPITAL"}}]},{"codigo_flujo":"FLW-30","dominio":"puertos","prioridad":30,"solo_ui":true,"mensaje_jugador":"Barco enemigo visible cerca de tus aguas","mensaje_key":"tutorial.flw30","activa":true,"condiciones":[{"condicion_id":"puerto_existente","esperado":true},{"condicion_id":"barco_enemigo_visible_en_agua","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_ENEMY_SHIP"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw30","casilla_id":"AUTO_ENEMY_SHIP"}}]},{"codigo_flujo":"FLW-31","dominio":"puertos","prioridad":31,"solo_ui":true,"mensaje_jugador":"Costa propia sin cobertura naval","mensaje_key":"tutorial.flw31","activa":true,"condiciones":[{"condicion_id":"puerto_existente","esperado":true},{"condicion_id":"costa_sin_cobertura_naval","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_UNCOVERED_COAST"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw31","casilla_id":"AUTO_UNCOVERED_COAST"}}]},{"codigo_flujo":"FLW-32","dominio":"combate","prioridad":32,"solo_ui":true,"mensaje_jugador":"Unidad enemiga en rango de ataque","mensaje_key":"tutorial.flw32","activa":true,"condiciones":[{"condicion_id":"unidad_seleccionada_y_puede_mover","esperado":true},{"condicion_id":"enemigo_en_rango_ataque","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_ATTACK_TARGET"}},{"orden":3,"accion_id":"mostrar_animacion","parametros":{"from_id":"AUTO_SELECTED","to_id":"AUTO_ATTACK_TARGET"}},{"orden":4,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw32","casilla_id":"AUTO_ATTACK_TARGET"}}]},{"codigo_flujo":"FLW-33","dominio":"combate","prioridad":33,"solo_ui":true,"mensaje_jugador":"Puedes eliminar al objetivo con este ataque","mensaje_key":"tutorial.flw33","activa":true,"condiciones":[{"condicion_id":"unidad_seleccionada_y_puede_mover","esperado":true},{"condicion_id":"enemigo_en_rango_ataque","esperado":true},{"condicion_id":"hp_objetivo_menor_o_igual_dano","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_ATTACK_TARGET"}},{"orden":3,"accion_id":"mostrar_animacion","parametros":{"from_id":"AUTO_SELECTED","to_id":"AUTO_ATTACK_TARGET"}},{"orden":4,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw33","casilla_id":"AUTO_ATTACK_TARGET"}}]},{"codigo_flujo":"FLW-34","dominio":"combate","prioridad":34,"solo_ui":true,"mensaje_jugador":"Unidad aliada puede apoyar el ataque","mensaje_key":"tutorial.flw34","activa":true,"condiciones":[{"condicion_id":"unidad_seleccionada_y_puede_mover","esperado":true},{"condicion_id":"enemigo_en_rango_ataque","esperado":true},{"condicion_id":"unidad_aliada_adyacente_objetivo","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_ATTACK_TARGET"}},{"orden":3,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_SUPPORT_UNIT"}},{"orden":4,"accion_id":"mostrar_animacion","parametros":{"from_id":"AUTO_SELECTED","to_id":"AUTO_ATTACK_TARGET"}},{"orden":5,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw34","casilla_id":"AUTO_ATTACK_TARGET"}}]},{"codigo_flujo":"FLW-35","dominio":"combate","prioridad":35,"solo_ui":true,"mensaje_jugador":"Prioriza eliminar unidades de asedio o a distancia enemigas","mensaje_key":"tutorial.flw35","activa":true,"condiciones":[{"condicion_id":"unidad_seleccionada_y_puede_mover","esperado":true},{"condicion_id":"enemigo_en_rango_ataque","esperado":true},{"condicion_id":"objetivo_enemigo_asedio_o_rango","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_ATTACK_TARGET"}},{"orden":3,"accion_id":"mostrar_animacion","parametros":{"from_id":"AUTO_SELECTED","to_id":"AUTO_ATTACK_TARGET"}},{"orden":4,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw35","casilla_id":"AUTO_ATTACK_TARGET"}}]},{"codigo_flujo":"FLW-36","dominio":"combate","prioridad":36,"solo_ui":true,"mensaje_jugador":"Tu unidad tiene bono de terreno: posición ventajosa","mensaje_key":"tutorial.flw36","activa":true,"condiciones":[{"condicion_id":"unidad_seleccionada_y_puede_mover","esperado":true},{"condicion_id":"unidad_propia_con_bono_terreno","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_SELECTED"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw36","casilla_id":"AUTO_SELECTED"}}]},{"codigo_flujo":"FLW-37","dominio":"combate","prioridad":37,"solo_ui":true,"mensaje_jugador":"Enemigo ocupa tu recurso: considera recuperarlo","mensaje_key":"tutorial.flw37","activa":true,"condiciones":[{"condicion_id":"unidad_rival_en_casilla_recurso","esperado":true},{"condicion_id":"siguiente_unidad_libre","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_ENEMY_ON_RESOURCE"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw37","casilla_id":"AUTO_ENEMY_ON_RESOURCE"}}]},{"codigo_flujo":"FLW-38","dominio":"combate","prioridad":38,"solo_ui":true,"mensaje_jugador":"Unidad defendiendo posición clave","mensaje_key":"tutorial.flw38","activa":true,"condiciones":[{"condicion_id":"unidad_defensora_en_casilla_clave","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_KEY_POSITION"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw38","casilla_id":"AUTO_KEY_POSITION"}}]},{"codigo_flujo":"FLW-39","dominio":"veteranía","prioridad":39,"solo_ui":true,"mensaje_jugador":"Unidad veterana lista para evolucionar","mensaje_key":"tutorial.flw39","activa":true,"condiciones":[{"condicion_id":"unidad_veterana_puede_evolucionar","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_VETERAN_UNIT"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw39","casilla_id":"AUTO_VETERAN_UNIT"}}]},{"codigo_flujo":"FLW-40","dominio":"construccion","prioridad":40,"solo_ui":true,"mensaje_jugador":"Puedes fundar una ciudad: hay recursos y casilla válida","mensaje_key":"tutorial.flw40","activa":true,"condiciones":[{"condicion_id":"recursos_suficientes_para_ciudad","esperado":true},{"condicion_id":"casilla_elegible_ciudad","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_CITY_SPOT"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw40","casilla_id":"AUTO_CITY_SPOT"}}]},{"codigo_flujo":"FLW-41","dominio":"construccion","prioridad":41,"solo_ui":true,"mensaje_jugador":"Puedes construir un bastión para defender la frontera","mensaje_key":"tutorial.flw41","activa":true,"condiciones":[{"condicion_id":"recursos_suficientes_para_bastion","esperado":true},{"condicion_id":"casilla_adyacente_a_frontera_propia","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_BASTION_SPOT"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw41","casilla_id":"AUTO_BASTION_SPOT"}}]},{"codigo_flujo":"FLW-42","dominio":"construccion","prioridad":42,"solo_ui":true,"mensaje_jugador":"Recurso propio sin camino: conéctalo para mejorar producción","mensaje_key":"tutorial.flw42","activa":true,"condiciones":[{"condicion_id":"recurso_propio_aislado_sin_camino","esperado":true},{"condicion_id":"recursos_suficientes_para_camino","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_ISOLATED_RESOURCE"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw42","casilla_id":"AUTO_ISOLATED_RESOURCE"}}]},{"codigo_flujo":"FLW-43","dominio":"construccion","prioridad":43,"solo_ui":true,"mensaje_jugador":"Árbol bloqueando tu recurso: desbóscalo para acceder","mensaje_key":"tutorial.flw43","activa":true,"condiciones":[{"condicion_id":"arbol_bloqueando_recurso_propio","esperado":true},{"condicion_id":"siguiente_unidad_libre","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_BLOCKING_TREE"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw43","casilla_id":"AUTO_BLOCKING_TREE"}}]},{"codigo_flujo":"FLW-44","dominio":"movimiento","prioridad":44,"solo_ui":true,"mensaje_jugador":"Unidad bloqueando el frente: muévela para liberar el paso","mensaje_key":"tutorial.flw44","activa":true,"condiciones":[{"condicion_id":"unidad_bloqueando_frente","esperado":true},{"condicion_id":"siguiente_unidad_libre","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_BLOCKING_UNIT"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw44","casilla_id":"AUTO_BLOCKING_UNIT"}}]},{"codigo_flujo":"FLW-45","dominio":"movimiento","prioridad":45,"solo_ui":true,"mensaje_jugador":"Hay niebla cercana: explora para revelar el mapa","mensaje_key":"tutorial.flw45","activa":true,"condiciones":[{"condicion_id":"casilla_en_niebla","esperado":true},{"condicion_id":"siguiente_unidad_libre","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_FOG_CELL"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw45","casilla_id":"AUTO_FOG_CELL"}}]},{"codigo_flujo":"FLW-46","dominio":"movimiento","prioridad":46,"solo_ui":true,"mensaje_jugador":"Unidad en zona de peligro: muévela a posición segura","mensaje_key":"tutorial.flw46","activa":true,"condiciones":[{"condicion_id":"unidad_en_zona_peligro","esperado":true},{"condicion_id":"siguiente_unidad_libre","esperado":true}],"acciones":[{"orden":1,"accion_id":"limpiar_resaltados","parametros":{}},{"orden":2,"accion_id":"resaltar_casilla","parametros":{"casilla_ids":"AUTO_DANGER_UNIT"}},{"orden":3,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw46","casilla_id":"AUTO_DANGER_UNIT"}}]},{"codigo_flujo":"FLW-99","dominio":"combate","prioridad":999,"solo_ui":true,"mensaje_jugador":"Sin acciones útiles pendientes: finaliza turno","mensaje_key":"tutorial.flw99","activa":true,"condiciones":[],"acciones":[{"orden":1,"accion_id":"crear_burbuja","parametros":{"texto_key":"tutorial.flw99","casilla_id":-1}}]}]};
+
+    // ============================================
+    // CARGA DE BUNDLE (usa embebido, sin fetch)
+    // ============================================
+    function loadFlowsBundle() {
+        dlog('Cargando bundle embebido...');
+        flowsData = EMBEDDED_BUNDLE;
+        
+        activeFlows = flowsData.flujos
+            .filter(f => f.activa)
+            .sort((a, b) => a.prioridad - b.prioridad);
+        
+        dlog(`Bundle cargado: ${activeFlows.length} flujos activos`);
+        if (debugMode) {
+            activeFlows.forEach(f => {
+                dlog(`  ${f.codigo_flujo} (prio ${f.prioridad}) [${f.dominio}] - ${f.condiciones.length} conds, ${f.acciones.length} acciones`);
+            });
         }
-      }
-      return false;
-    },
-    // 5
-    'casilla_en_niebla': (g, estado) => {
-      // Nieblas completas: fogMap[i] === 0
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && g.fogMap && g.fogMap[i] === 0) {
-          for (let j = 0; j < g.cells.length; j++) {
-            const o = g.cells[j];
-            if (o && o.o === P && Math.abs(i - j) === 1) return true;
-          }
-        }
-      }
-      return false;
-    },
-    // 6
-    'unidad_en_zona_peligro': (g, estado) => {
-      // Unidad expuesta a ataque rival en el siguiente turno
-      // Simplificado: unidad propia adyacente a casilla con unidad enemiga
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.u && c.u.owner === P && c.u.mv > 0) {
-          for (let j = 0; j < g.cells.length; j++) {
-            const o = g.cells[j];
-            if (o && o.u && o.u.owner !== P && o.u.owner !== -1 && Math.abs(i - j) === 1) {
-              return true;
-            }
-          }
-        }
-      }
-      return false;
-    },
-    // 7
-    'casilla_trigo_libre': (g, estado) => {
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.res === RES.TRIGO && c.o === -1 && !c.u) {
-          for (let j = 0; j < g.cells.length; j++) {
-            const o = g.cells[j];
-            if (o && o.o === P && Math.abs(i - j) === 1) return true;
-          }
-        }
-      }
-      return false;
-    },
-    // 8
-    'casilla_oro_libre': (g, estado) => {
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.res === RES.ORO && c.o === -1 && !c.u) {
-          for (let j = 0; j < g.cells.length; j++) {
-            const o = g.cells[j];
-            if (o && o.o === P && Math.abs(i - j) === 1) return true;
-          }
-        }
-      }
-      return false;
-    },
-    // 9
-    'casilla_madera_libre': (g, estado) => {
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.res === RES.MADERA && c.o === -1 && !c.u) {
-          for (let j = 0; j < g.cells.length; j++) {
-            const o = g.cells[j];
-            if (o && o.o === P && Math.abs(i - j) === 1) return true;
-          }
-        }
-      }
-      return false;
-    },
-    // 10
-    'casilla_arbol_libre': (g, estado) => {
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.b === B.ARBOL && c.o === -1 && !c.u) {
-          for (let j = 0; j < g.cells.length; j++) {
-            const o = g.cells[j];
-            if (o && o.o === P && Math.abs(i - j) === 1) return true;
-          }
-        }
-      }
-      return false;
-    },
-    // 11
-    'arbol_bloqueando_recurso_propio': (g, estado) => {
-      if (!estado || estado.arboles_bloqueando_recurso_propio <= 0) return false;
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.b === B.ARBOL && c.o === P && c.res && c.res !== RES.NINGUNO) return true;
-      }
-      return false;
-    },
-    // 12
-    'recursos_suficientes_para_bastion': (g, estado) => {
-      const f = g.f && g.f[P];
-      if (!f || !f.stock) return false;
-      const s = f.stock;
-      return (s.gold || 0) >= 10 && (s.trigo || 0) >= 5 && (s.madera || 0) >= 5;
-    },
-    // 13
-    'recursos_suficientes_para_ciudad': (g, estado) => {
-      const f = g.f && g.f[P];
-      if (!f || !f.stock) return false;
-      const s = f.stock;
-      return (s.gold || 0) >= 20 && (s.trigo || 0) >= 10 && (s.madera || 0) >= 10;
-    },
-    // 14
-    'recursos_suficientes_para_camino': (g, estado) => {
-      const f = g.f && g.f[P];
-      if (!f || !f.stock) return false;
-      const s = f.stock;
-      return (s.gold || 0) >= 5 && (s.trigo || 0) >= 2;
-    },
-    // 15
-    'casilla_elegible_ciudad': (g, estado) => {
-      // Simplificado: buscar casilla propia sin edificio adyacente a otra propia
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.o === P && !c.b && !c.u) {
-          for (let j = 0; j < g.cells.length; j++) {
-            const o = g.cells[j];
-            if (o && o.o === P && o.b && Math.abs(i - j) === 1) return true;
-          }
-        }
-      }
-      return false;
-    },
-    // 16
-    'casilla_elegible_camino': (g, estado) => {
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.o === P && !c.b && !c.u) {
-          for (let j = 0; j < g.cells.length; j++) {
-            const o = g.cells[j];
-            if (o && o.o === P && Math.abs(i - j) === 1) return true;
-          }
-        }
-      }
-      return false;
-    },
-    // 17
-    'recurso_propio_aislado_sin_camino': (g, estado) => {
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.o === P && c.res && c.res !== RES.NINGUNO && !c.b) {
-          // Ver si no tiene camino adyacente
-          let tieneCamino = false;
-          for (let j = 0; j < g.cells.length; j++) {
-            const o = g.cells[j];
-            if (o && o.o === P && o.b === B.CAMINO && Math.abs(i - j) === 1) {
-              tieneCamino = true;
-              break;
-            }
-          }
-          if (!tieneCamino) return true;
-        }
-      }
-      return false;
-    },
-    // 18
-    'casilla_adyacente_a_frontera_propia': (g, estado) => {
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.o === P && !c.b && !c.u) {
-          for (let j = 0; j < g.cells.length; j++) {
-            const o = g.cells[j];
-            if (o && o.o !== P && o.o !== -1 && Math.abs(i - j) === 1) return true;
-          }
-        }
-      }
-      return false;
-    },
-    // 19
-    'recursos_suficientes_para_infanteria': (g, estado) => {
-      const f = g.f && g.f[P];
-      if (!f || !f.stock) return false;
-      const s = f.stock;
-      return (s.gold || 0) >= 5 && (s.trigo || 0) >= 5;
-    },
-    // 20
-    'recursos_suficientes_para_arquero': (g, estado) => {
-      const f = g.f && g.f[P];
-      if (!f || !f.stock) return false;
-      const s = f.stock;
-      return (s.gold || 0) >= 8 && (s.trigo || 0) >= 8;
-    },
-    // 21
-    'casilla_disponible_crear_unidad': (g, estado) => {
-      // Casilla propia sin unidad cerca de asentamiento
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.o === P && !c.b && !c.u) {
-          for (let j = 0; j < g.cells.length; j++) {
-            const o = g.cells[j];
-            if (o && o.o === P && o.b && Math.abs(i - j) === 1) return true;
-          }
-        }
-      }
-      return false;
-    },
-    // 22
-    'recurso_principal_cubierto_recluta': (g, estado) => {
-      // Simplificado: hay recurso propio disponible
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.o === P && c.res && c.res !== RES.NINGUNO && !c.b) return true;
-      }
-      return false;
-    },
-    // 23
-    'deficit_trigo_en_provincia': (g, estado) => {
-      // Simplificado: hay menos trigo del necesario
-      let trigo = 0;
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.o === P && c.res === RES.TRIGO) trigo++;
-      }
-      return trigo < 3;
-    },
-    // 24
-    'deficit_oro_en_provincia': (g, estado) => {
-      let oro = 0;
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.o === P && c.res === RES.ORO) oro++;
-      }
-      return oro < 3;
-    },
-    // 25
-    'deficit_madera_en_provincia': (g, estado) => {
-      let madera = 0;
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.o === P && c.res === RES.MADERA) madera++;
-      }
-      return madera < 3;
-    },
-    // 26
-    'puerto_existente': (g, estado) => {
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.b === B.CAMPAMENTO && c.o === P && c.t === T.RIO) return true;
-      }
-      return false;
-    },
-    // 27
-    'barco_enemigo_visible_en_agua': (g, estado) => {
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.u && c.u.owner !== P && c.u.owner !== -1 && c.u.type === 'ENG' && c.u.type === 'ENG') {
-          // Simplificado: busca barco enemigo
-          return true;
-        }
-      }
-      return false;
-    },
-    // 28
-    'costa_sin_cobertura_naval': (g, estado) => {
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.o === P && c.t === T.RIO && !c.u) return true;
-      }
-      return false;
-    },
-    // 29
-    'contacto_enemigo': (g, estado) => {
-      if (!estado) return false;
-      return estado.contacto_enemigo === true;
-    },
-    // 30
-    'enemigo_en_rango_ataque': (g, estado) => {
-      const sel = HF.getSelectedCell ? HF.getSelectedCell() : -1;
-      if (sel < 0) return false;
-      const c = g.cells[sel];
-      if (!c || !c.u || c.u.owner !== P || c.u.at <= 0) return false;
-      for (let j = 0; j < g.cells.length; j++) {
-        const o = g.cells[j];
-        if (o && o.u && o.u.owner !== P && o.u.owner !== -1 && Math.abs(i - j) === 1) return true;
-      }
-      return false;
-    },
-    // 31
-    'hp_objetivo_menor_o_igual_dano': (g, estado) => {
-      // Simplificado: hay enemigo con vida baja
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.u && c.u.owner !== P && c.u.owner !== -1) return true;
-      }
-      return false;
-    },
-    // 32
-    'unidad_aliada_adyacente_objetivo': (g, estado) => {
-      const sel = HF.getSelectedCell ? HF.getSelectedCell() : -1;
-      if (sel < 0) return false;
-      const c = g.cells[sel];
-      if (!c || !c.u || c.u.owner !== P) return false;
-      for (let j = 0; j < g.cells.length; j++) {
-        const o = g.cells[j];
-        if (o && o.u && o.u.owner === P && o.u.owner !== c.u.owner && Math.abs(sel - j) === 1) return true;
-      }
-      return false;
-    },
-    // 33
-    'objetivo_enemigo_asedio_o_rango': (g, estado) => {
-      const sel = HF.getSelectedCell ? HF.getSelectedCell() : -1;
-      if (sel < 0) return false;
-      const c = g.cells[sel];
-      if (!c || !c.u || c.u.owner !== P) return false;
-      for (let j = 0; j < g.cells.length; j++) {
-        const o = g.cells[j];
-        if (o && o.u && o.u.owner !== P && o.u.owner !== -1 && Math.abs(sel - j) === 1) return true;
-      }
-      return false;
-    },
-    // 34
-    'unidad_propia_con_bono_terreno': (g, estado) => {
-      const sel = HF.getSelectedCell ? HF.getSelectedCell() : -1;
-      if (sel < 0) return false;
-      const c = g.cells[sel];
-      if (!c || !c.u || c.u.owner !== P) return false;
-      return c.t === T.COLINA || c.t === T.MONTANA;
-    },
-    // 35
-    'unidad_rival_en_casilla_recurso': (g, estado) => {
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.u && c.u.owner !== P && c.u.owner !== -1 && c.res && c.res !== RES.NINGUNO) return true;
-      }
-      return false;
-    },
-    // 36
-    'unidad_defensora_en_casilla_clave': (g, estado) => {
-      for (let i = 0; i < g.cells.length; i++) {
-        const c = g.cells[i];
-        if (c && c.u && c.u.owner === P && (c.res && c.res !== RES.NINGUNO)) return true;
-      }
-      return false;
-    },
-    // 37
-    'unidad_veterana_puede_evolucionar': (g, estado) => {
-      if (!estado) return false;
-      return estado.unidades_veteranas_evolucionables > 0;
+        return true;
     }
-  };
 
-  // ============================================
-  // CARGA DE REGLAS DESDE SQL (una sola vez al iniciar)
-  // ============================================
-  let REGLAS_CARGADAS = false;
+    // ============================================
+    // EVALUACIÓN Y MUESTRA DE SUGERENCIA
+    // ============================================
+    function evaluateAndShow(g) {
+        if (!isActive) { dlog('evaluateAndShow: sistema INACTIVO'); return; }
+        if (!evaluatorReady) { dlog('evaluateAndShow: evaluador NO LISTO, reintentando...'); setTimeout(() => evaluateAndShow(g), 50); return; }
+        if (!g) { dlog('evaluateAndShow: game state NULL'); return; }
 
-  async function cargarReglasDesdeSupabase() {
-    if (REGLAS_CARGADAS) return;
-    try {
-      // Aquí se haría la llamada a Supabase para obtener las reglas
-      // Por ahora, las reglas se insertan directamente en el SQL
-      REGLAS_CARGADAS = true;
-    } catch (e) {
-      console.warn('[tutorial_sugerencias] No se pudieron cargar reglas:', e);
-    }
-  }
-
-  // ============================================
-  // EVALUACIÓN DE REGLAS
-  // ============================================
-  function obtenerSugerencia(g, estado) {
-    if (!REGLAS_CARGADAS) return null;
-
-    for (const regla of REGLAS_ACTIVAS) {
-      const condicion = CONDICIONES[regla.condicion_tipo];
-      if (!condicion) continue;
-
-      try {
-        if (condicion(g, estado)) {
-          return {
-            accion: regla.accion_id,
-            parametros: regla.accion_parametros || {},
-            texto: regla.instruccion_texto,
-            prioridad: regla.prioridad
-          };
+        dlog('>>> Evaluando flujos...', `turn=${g.turn}, stateVersion=${HF.tutorialEvaluator?.getStateVersion?.()}`);
+        
+        const results = HF.tutorialEvaluator.evalAllFlows(activeFlows, g);
+        
+        dlog(`Resultados: ${results.length} flujos coinciden`);
+        if (debugMode && results.length > 0) {
+            results.slice(0, 5).forEach((r, i) => {
+                dlog(`  ${i+1}. ${r.flow.codigo_flujo} (prio ${r.flow.prioridad}) - payload keys: ${Object.keys(r.payload).join(', ') || 'none'}`);
+            });
         }
-      } catch (e) {
-        console.warn('[tutorial_sugerencias] Error evaluando regla:', regla.nombre, e);
-      }
+        
+        if (results.length === 0) {
+            dlog('No hay sugerencia válida -> limpiando UI');
+            HF.tutorialUI.clearAll();
+            lastSuggestion = null;
+            return;
+        }
+
+        const best = results[0];
+        
+        if (lastSuggestion && lastSuggestion.flow.codigo_flujo === best.flow.codigo_flujo) {
+            dlog(`Misma sugerencia (${best.flow.codigo_flujo}) -> actualizando posición`);
+            updateSuggestionPosition(best);
+            return;
+        }
+
+        dlog(`=== NUEVA SUGERENCIA: ${best.flow.codigo_flujo} (prio ${best.flow.prioridad}) ===`);
+        dlog(`  Mensaje: ${best.flow.mensaje_jugador}`);
+        dlog(`  Payload:`, best.payload);
+        
+        // SIEMPRE limpiar burbuja y resaltados ANTES de mostrar nueva sugerencia
+        HF.tutorialUI.executeActions([
+            { orden: 1, accion_id: 'ocultar_burbuja', parametros: {} },
+            { orden: 2, accion_id: 'limpiar_resaltados', parametros: {} }
+        ], best.payload);
+        
+        lastSuggestion = best;
+        HF.tutorialUI.executeActions(best.flow.acciones, best.payload);
     }
-    return null;
-  }
 
-  // ============================================
-  // RENDERIZADO DE SUGERENCIA (UI)
-  // ============================================
-  let BURBUJA_ACTUAL = null;
-  let RESALTADOS_ACTIVOS = [];
+    function updateSuggestionPosition(best) {
+        const posActions = best.flow.acciones.filter(a => 
+            a.accion_id === 'resaltar_casilla' || 
+            a.accion_id === 'crear_burbuja' || 
+            a.accion_id === 'mostrar_animacion'
+        );
+        if (posActions.length > 0) {
+            dlog(`Actualizando posición para ${best.flow.codigo_flujo}`);
+            HF.tutorialUI.executeActions(posActions, best.payload);
+        }
+    }
 
-  function mostrarBurbuja(texto, casillaIdx) {
-    ocultarBurbuja();
-    if (!casillaIdx && casillaIdx !== 0) return;
+    // ============================================
+    // HOOKS DEL JUEGO
+    // ============================================
+    function onPlayerAction(g, actionType, detail) {
+        if (!isActive) { dlog('onPlayerAction: sistema INACTIVO'); return; }
+        
+        dlog(`onPlayerAction: type=${actionType}`, detail);
+        
+        if (detail && detail.cellIdx !== undefined) {
+            dlog(`  Actualizando selección a cellIdx=${detail.cellIdx}`);
+            HF.tutorialEvaluator.setSelectedCell(detail.cellIdx);
+        }
+        
+        HF.tutorialEvaluator.invalidate();
+        dlog('  Cache invalidado, evaluando...');
+        evaluateAndShow(g);
+    }
 
-    const g = HF.cur ? HF.cur().g : null;
-    if (!g) return;
+    function onTurnChange(g) {
+        if (!isActive) return;
+        dlog(`onTurnChange: turn=${g.turn}`);
+        HF.tutorialEvaluator.invalidate();
+        HF.tutorialUI.clearAll();
+        lastSuggestion = null;
+        setTimeout(() => evaluateAndShow(g), 100);
+    }
 
-    const b = HF.cur ? HF.cur().board : null;
-    if (!b) return;
+    function onBoardMutation(g) {
+        if (!isActive) return;
+        dlog('onBoardMutation: cache invalidado');
+        HF.tutorialEvaluator.invalidate();
+        setTimeout(() => evaluateAndShow(g), 50);
+    }
 
-    const c = g.cells[casillaIdx];
-    if (!c) return;
+    // ============================================
+    // CONTROL DE ACTIVACIÓN
+    // ============================================
+    function activate() {
+        isActive = true;
+        dlog('Sistema ACTIVADO');
+    }
 
-    const burbuja = document.createElement('div');
-    burbuja.id = 'hf-tutorial-burbuja';
-    burbuja.style.cssText = `
-      position: fixed;
-      top: 60px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: rgba(20, 30, 50, 0.95);
-      border: 2px solid #F5B942;
-      color: #F5B942;
-      padding: 8px 14px;
-      border-radius: 6px;
-      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      font-size: 13px;
-      font-weight: 700;
-      z-index: 1500;
-      pointer-events: none;
-      white-space: nowrap;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.4);
-    `;
-    burbuja.textContent = texto;
-    document.body.appendChild(burbuja);
-    BURBUJA_ACTUAL = burbuja;
+    function deactivate() {
+        isActive = false;
+        HF.tutorialUI.clearAll();
+        lastSuggestion = null;
+        dlog('Sistema DESACTIVADO');
+    }
 
-    // Resaltar casilla si corresponde
-    if (casillaIdx >= 0) {
-      const cell = b.cells[casillaIdx];
-      if (cell) {
-        b.over.set(casillaIdx, {
-          fill: 'rgba(245,185,66,.45)',
-          stroke: '#F5B942'
+    function toggle() {
+        if (isActive) deactivate(); else activate();
+    }
+
+    // ============================================
+    // INICIALIZACIÓN
+    // ============================================
+    async function init(options = {}) {
+        dlog('Iniciando tutorial-sugerencias...');
+        
+        // Cargar bundle embebido (sin fetch)
+        loadFlowsBundle();
+
+        // Esperar a que evaluador esté listo
+        await waitForEvaluator();
+
+        evaluatorReady = true;
+        dlog('Evaluador listo');
+
+        if (options.autoActivate !== false) {
+            activate();
+        }
+
+        // Evaluación inicial tras un breve delay para que el juego esté listo
+        setTimeout(() => {
+            const g = HF.cur ? HF.cur().g : null;
+            if (g) {
+                dlog('>>> Evaluación INICIAL...');
+                evaluateAndShow(g);
+            } else {
+                dlog('Evaluación inicial: game state no disponible aún');
+            }
+        }, 500);
+
+        dlog('Inicialización COMPLETA');
+        return { activate, deactivate, toggle, onPlayerAction, onTurnChange, onBoardMutation };
+    }
+
+    function waitForEvaluator() {
+        return new Promise(resolve => {
+            const check = () => {
+                if (HF.tutorialEvaluator && HF.tutorialEvaluator.CONDITIONS) {
+                    dlog('Evaluador detectado');
+                    resolve();
+                } else {
+                    setTimeout(check, 50);
+                }
+            };
+            check();
         });
-        b.draw();
-        RESALTADOS_ACTIVOS.push(casillaIdx);
-      }
-    }
-  }
-
-  function ocultarBurbuja() {
-    if (BURBUJA_ACTUAL) {
-      BURBUJA_ACTUAL.remove();
-      BURBUJA_ACTUAL = null;
-    }
-    limpiarResaltados();
-  }
-
-  function limpiarResaltados() {
-    const b = HF.cur ? HF.cur().board : null;
-    if (!b) return;
-    for (const idx of RESALTADOS_ACTIVOS) {
-      b.over.delete(idx);
-    }
-    RESALTADOS_ACTIVOS = [];
-    b.draw();
-  }
-
-  // ============================================
-  // FUNCIÓN PRINCIPAL: Evaluar y mostrar sugerencia
-  // Se llama cada vez que el jugador hace una acción
-  // ============================================
-  function evaluarYMostrarSugerencia(g, estadoJugador) {
-    if (!SUGERENCIA_ACTIVA) return;
-    if (!g || !estadoJugador) return;
-
-    const sugerencia = obtenerSugerencia(g, estadoJugador);
-    if (!sugerencia) {
-      ocultarBurbuja();
-      return;
     }
 
-    // Ejecutar acción de UI
-    if (sugerencia.accion === 'mover_unidad') {
-      // La burbuja ya se muestra con el texto
-      // El resaltado de casilla se hace si hay parámetros
-      if (sugerencia.parametros && sugerencia.parametros.destino_id !== undefined) {
-        // Ya se resalta en mostrarBurbuja
-      }
-    }
+    // ============================================
+    // API PÚBLICA
+    // ============================================
+    HF.tutorialSugerencias = {
+        init,
+        activate,
+        deactivate,
+        toggle,
+        onPlayerAction,
+        onTurnChange,
+        onBoardMutation,
+        evaluateAndShow,
+        isActive: () => isActive,
+        getLastSuggestion: () => lastSuggestion,
+        getActiveFlows: () => activeFlows,
+        setDebug: (v) => { debugMode = v; dlog(`Debug mode: ${v}`); },
+    };
 
-    mostrarBurbuja(sugerencia.texto, sugerencia.parametros && sugerencia.parametros.casilla_id !== undefined ? sugerencia.parametros.casilla_id : -1);
-  }
-
-  // ============================================
-  // API PÚBLICA
-  // ============================================
-  HF.tutorialSugerencias = {
-    cargarReglas: cargarReglasDesdeSupabase,
-    activar: () => { SUGERENCIA_ACTIVA = true; },
-    desactivar: () => { SUGERENCIA_ACTIVA = false; ocultarBurbuja(); },
-    evaluar: evaluarYMostrarSugerencia,
-    limpiar: ocultarBurbuja
-  };
+    // Exponer bundle para debugging
+    HF.tutorialSugerencias._bundle = EMBEDDED_BUNDLE;
 
 })();

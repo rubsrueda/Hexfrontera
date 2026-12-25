@@ -131,6 +131,10 @@
     let g;
     try {
       g = HF.newGame(Object.assign({}, payload.setup, { isReplay: true }));
+      // Inicializar el primer turno igual que en una partida real:
+      // startGame llama a startTurn para refrescar movimientos, recalcular suministro,
+      // crear campamentos automáticos, procesar veteranos, etc.
+      HF.startTurn(g, g.f[0]);
     } catch (e) {
       console.error(e); HF.go('hub'); HF.toast('No se pudo reconstruir la repetición'); return;
     }
@@ -205,6 +209,8 @@
         });
       }
     };
+    let replayErrors = 0;
+    const MAX_REPLAY_ERRORS = 50;
     const stepOnce = () => {
       if (done) return;
       if (cursor >= log.length) return finish();
@@ -212,7 +218,24 @@
       const before = needSnap ? HF.replayCaster.snapshot(g) : null;
       const t = log[cursor++];
       try { apply(t); }
-      catch (e) { console.error('Replay', e); playing = false; stopTimer(); HF.toast('Repetición detenida: ' + e.message); render(); return; }
+      catch (e) {
+        console.error('Replay', e);
+        const msg = e.message || 'acción no válida';
+        const benign = msg.includes('No es tu unidad') ||
+                       msg.includes('Casilla no válida') ||
+                       msg.includes('provincia sin recursos') ||
+                       msg.includes('Destino no válido') ||
+                       msg.includes('Sin ataque disponible') ||
+                       msg.includes('Acción no disponible');
+        if (benign) {
+          replayErrors++;
+          if (replayErrors <= 5) HF.toast('⚠️ Repetición: ' + msg, 2000);
+          else if (replayErrors === 6) HF.toast('⚠️ Repetición: múltiples errores benignos, continuando...', 3000);
+          if (replayErrors > MAX_REPLAY_ERRORS) { playing = false; stopTimer(); HF.toast('Repetición detenida: demasiados errores'); render(); return; }
+        } else {
+          playing = false; stopTimer(); HF.toast('Repetición detenida: ' + msg); render(); return;
+        }
+      }
       HF.sfx('click');
       render();
       if (caster) caster.observe(cursor, before, needSnap ? HF.replayCaster.snapshot(g) : null, g, t);
@@ -228,7 +251,17 @@
       while (cursor < end) {
         const t = log[cursor++];
         try { apply(t); }
-        catch (e) { console.error('Replay', e); playing = false; break; }
+        catch (e) {
+          console.error('Replay', e);
+          const msg = e.message || 'acción no válida';
+          const benign = msg.includes('No es tu unidad') ||
+                         msg.includes('Casilla no válida') ||
+                         msg.includes('provincia sin recursos') ||
+                         msg.includes('Destino no válido') ||
+                         msg.includes('Sin ataque disponible') ||
+                         msg.includes('Acción no disponible');
+          if (!benign) { playing = false; break; }
+        }
       }
       render();
       if (cursor >= log.length) finish();
