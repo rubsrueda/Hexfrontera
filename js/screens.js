@@ -1306,7 +1306,7 @@
           ${HF.LANGS.map(l => `<option value="${l.code}"${HF.lang() === l.code ? ' selected' : ''}>${l.flag} ${l.name}</option>`).join('')}
         </select></div>
       <div class="sec-card" id="loreCard">
-        <div class="row"><b class="grow">📖 Introducción</b><button data-k="showLoreIntro" class="${s.showLoreIntro ? 'sel' : ''}">${s.showLoreIntro ? HF.t('YES') : HF.t('NO')}</button></div>
+        <div class="row"><b class="grow">📖 Tutorial</b><button data-k="showLoreIntro" class="${s.showLoreIntro ? 'sel' : ''}">${s.showLoreIntro ? HF.t('YES') : HF.t('NO')}</button></div>
         <div class="dim small" style="margin-top:2px">Páginas de lore que explican el juego. Se muestran al abrir el juego, antes del menú, mientras no las desactives.</div>
         <button id="lorePreview" style="width:100%;margin-top:6px">▶ Ver la introducción ahora</button>
       </div>
@@ -1317,7 +1317,8 @@
         <button id="efDiag" style="width:100%;margin-top:6px">Abrir diagnóstico</button>
       </div>
       <div class="sec-card"><div class="sec-dim">${HF.t('LOCAL_DATA')}</div><br><button id="reset">${HF.t('RESET')}</button></div>
-      <div class="dim small">Federati v1 · build 1 · IA ${HF.aiBuild || '?'} · 🌐 Multijugador en línea</div></div></div>`;
+      <div class="dim small">Federati v1 · build 1 · IA ${HF.aiBuild || '?'} · 🌐 Multijugador en línea</div>
+      <div class="dim small" style="margin-top:4px;opacity:.65">🕒 Última versión: 24/12/2026</div></div></div>`;
     wireBack(el);
     el.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { s[b.dataset.k] = !s[b.dataset.k]; HF.store.set('settings', s); if (HF.bgm) HF.bgm.refresh(); HF.go('settings'); });
     const langSel = el.querySelector('#langSel');
@@ -1330,7 +1331,7 @@
     // Vista previa de la pantalla de introducción (especificacion_pantalla_lore.md).
     const lorePreview = el.querySelector('#lorePreview');
     if (lorePreview) lorePreview.onclick = () => {
-      if (!HF.LoreScreen) { HF.toast('Introducción no disponible'); return; }
+      if (!HF.LoreScreen) { HF.toast('Tutorial no disponible'); return; }
       HF.LoreScreen.show('imperio');
     };
     const efDiag = el.querySelector('#efDiag');
