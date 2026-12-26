@@ -557,6 +557,72 @@
           if (!from || from.o !== g.cur) return { ok: false, msg: 'El puerto de origen no es tuyo' };
           return HF.sendCargo(g, action.from, action.to, action.resource, action.quantity);
         }
+        if (action.k === 'bank') {
+          const ci = action.ci;
+          const give = action.give;
+          const get = action.get;
+          const qtyN = Math.floor(+action.qty || 0);
+          if (!g.cells || !g.cells[ci] || g.cells[ci].o !== g.cur) return { ok: false, msg: 'Ciudad no es tuya' };
+          if (g.over) return { ok: false, msg: 'Partida terminada' };
+          const f = g.f[g.cur], c = g.cells[ci];
+          if (!f || !f.alive) return { ok: false, msg: 'Facción no válida' };
+          if (!c || !c.cap || c.b !== HF.B.CIUDAD) return { ok: false, msg: 'Solo en una ciudad capital' };
+          if (qtyN <= 0) return { ok: false, msg: 'Cantidad no válida' };
+          const comp = c.comp != null ? c.comp : 0;
+          const stock = f.stock && f.stock[comp];
+          if (!stock) return { ok: false, msg: 'La capital no tiene tesorería conectada' };
+          if (give === 'gold') {
+            // Oro → recurso
+            return HF.bankExchange(g, ci, get, qtyN);
+          }
+          const qGive = HF.bankQuote(g, f, give);
+          if (!qGive) return { ok: false, msg: 'No produces ese recurso' };
+          if (get === 'gold') {
+            // Recurso → Oro
+            const oroObtenido = Math.floor(qtyN * qGive.rate);
+            if ((stock[give] || 0) < qtyN) return { ok: false, msg: 'No tienes suficiente recurso' };
+            stock[give] -= qtyN;
+            stock.gold = (stock.gold || 0) + oroObtenido;
+            HF.syncTotals(f);
+            return { ok: true, qty: qtyN, target: 'gold' };
+          }
+          // Recurso → Recurso
+          const qGet = HF.bankQuote(g, f, get);
+          if (!qGet) return { ok: false, msg: 'No produces ese recurso' };
+          const exactGet = Math.round(qGet.rate * qtyN * 1000) / 1000;
+          const oroNecesario = Math.ceil(exactGet);
+          const giveNeeded = Math.ceil(oroNecesario / qGive.rate);
+          if ((stock[give] || 0) < giveNeeded) return { ok: false, msg: 'No tienes suficiente recurso' };
+          const oroObtenido = Math.floor(giveNeeded * qGive.rate);
+          if (oroObtenido < oroNecesario) return { ok: false, msg: 'No se obtiene suficiente oro para la compra' };
+          stock[give] -= giveNeeded;
+          stock.gold = (stock.gold || 0) + oroObtenido - oroNecesario;
+          stock[get] = (stock[get] || 0) + qtyN;
+          HF.syncTotals(f);
+          return { ok: true, qty: qtyN, target: get };
+        }
+        if (action.k === 'loan') {
+          const ci = action.ci;
+          if (!g.cells || !g.cells[ci] || g.cells[ci].o !== g.cur) return { ok: false, msg: 'Ciudad no es tuya' };
+          if (g.over) return { ok: false, msg: 'Partida terminada' };
+          return HF.loan(g, ci);
+        }
+        if (action.k === 'delete') {
+          const ci = action.ci;
+          const f = g.f[g.cur], c = g.cells[ci];
+          if (g.over) return { ok: false, msg: 'Partida terminada' };
+          if (!c || !c.u || c.u.owner !== g.cur) return { ok: false, msg: 'No puedes eliminar esa unidad' };
+          if (f.human && !g.noReplay) HF.snap(g);
+          if (c.u.cargo) {
+            const cargo = c.u.cargo;
+            c.u = null;
+            g.cells[ci].u = cargo;
+            cargo.mv = 0;
+          } else {
+            c.u = null;
+          }
+          return { ok: true };
+        }
         if (action.k === 'diplomacy' && HF.Diplomacy) {
           const d = HF.Diplomacy, seat = entry.seat - 1;
           let result;

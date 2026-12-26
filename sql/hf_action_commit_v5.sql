@@ -25,7 +25,7 @@ begin
     raise exception 'La partida aún está sincronizando los turnos de bots';
   end if;
   if jsonb_typeof(p_action) is distinct from 'object' or
-     coalesce(p_action->>'k', '') not in ('act', 'build', 'recruit', 'cargo', 'diplomacy') then
+     coalesce(p_action->>'k', '') not in ('act', 'build', 'recruit', 'cargo', 'diplomacy', 'bank', 'loan', 'delete') then
     raise exception 'Acción no admitida';
   end if;
   v_players := coalesce(v_row.players_data, '[]'::jsonb);
