@@ -1,0 +1,13 @@
+[
+  {"codigo_flujo":"FLW-14","dominio":"reclutamiento","prioridad":24,"solo_ui":true,"mensaje_jugador":"Recluta otra Infantería en una casilla propia.","activa":true},
+  {"codigo_flujo":"FLW-15","dominio":"reclutamiento","prioridad":26,"solo_ui":true,"mensaje_jugador":"Recluta otra Infantería en una casilla propia.","activa":true},
+  {"codigo_flujo":"FLW-16","dominio":"movimiento","prioridad":27,"solo_ui":true,"mensaje_jugador":"Mueve la nueva Infantería a una casilla de madera.","activa":true},
+  {"codigo_flujo":"FLW-17","dominio":"reclutamiento","prioridad":18,"solo_ui":true,"mensaje_jugador":"Recluta otra Infantería en una casilla propia.","activa":true},
+  {"codigo_flujo":"FLW-18","dominio":"movimiento","prioridad":19,"solo_ui":true,"mensaje_jugador":"Mueve la nueva Infantería a una casilla de madera.","activa":true},
+  {"codigo_flujo":"FLW-19","dominio":"reclutamiento","prioridad":20,"solo_ui":true,"mensaje_jugador":"Recluta otra Infantería en una casilla propia.","activa":true},
+  {"codigo_flujo":"FLW-20","dominio":"movimiento","prioridad":21,"solo_ui":true,"mensaje_jugador":"Mueve la nueva Infantería a una casilla de madera.","activa":true},
+  {"codigo_flujo":"FLW-21","dominio":"reclutamiento","prioridad":22,"solo_ui":true,"mensaje_jugador":"Recluta otra Infantería en una casilla propia.","activa":true},
+  {"codigo_flujo":"FLW-22","dominio":"movimiento","prioridad":23,"solo_ui":true,"mensaje_jugador":"Mueve la nueva Infantería a una casilla de madera.","activa":true},
+  {"codigo_flujo":"FLW-23","dominio":"reclutamiento","prioridad":24,"solo_ui":true,"mensaje_jugador":"Recluta otra Infantería en una casilla propia.","activa":true},
+  {"codigo_flujo":"FLW-24","dominio":"movimiento","prioridad":25,"solo_ui":true,"mensaje_jugador":"Mueve la nueva Infantería a una casilla de oro.","activa":true}
+]
