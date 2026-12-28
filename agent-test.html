@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Federati · Prueba de agente externo</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 16px; background: #101418; color: #e8e8e8; }
+  h1 { font-size: 20px; } button { font-size: 17px; padding: 12px 20px; border-radius: 10px;
+    border: 0; background: #2e7d4f; color: #fff; width: 100%; margin: 8px 0; }
+  pre { white-space: pre-wrap; word-break: break-word; background: #1a2027;
+    padding: 12px; border-radius: 10px; font-size: 14px; line-height: 1.5; }
+  .ok { color: #7ee2a0; } .fail { color: #ff8a8a; }
+</style>
+</head>
+<body>
+<h1>Federati · Prueba de agente externo</h1>
+<p>Comprueba la capa de agente (<code>js/agent-api.js</code>): acciones legales,
+observación con niebla, diplomacia, banca, préstamos y una partida completa
+agente aleatorio contra la IA interna, sin interfaz visual.</p>
+<button id="run">Ejecutar prueba</button>
+<pre id="out">Sin ejecutar todavía.</pre>
+
+<script src="js/util.js"></script>
+<script src="js/config.js"></script>
+<script src="js/names.js"></script>
+<script src="js/data.js"></script>
+<script src="js/mapgen.js"></script>
+<script src="js/diplomacy.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/agent-api.js"></script>
+<script>
+(function () {
+  var out = document.getElementById('out');
+  var lines = [], fails = 0;
+  function log(ok, msg) {
+    if (!ok) fails++;
+    lines.push((ok ? 'OK  ' : 'FAIL') + ' · ' + msg);
+  }
+  function makeGame(seed, fog) {
+    var facs = [0, 1].map(function (k) {
+      var t = HF.defaultTribe(); t.name = 'F' + k; t.human = k === 0; return t;
+    });
+    return HF.newGame({ R: 9, seed: seed, biome: 'plains', fog: fog || 'FULL',
+      factions: facs, mode: 'skirmish', goal: { type: 'conquer' } });
+  }
+  function run() {
+    lines = []; fails = 0;
+    try {
+      // 1) Acciones legales completas
+      var g = makeGame(7); g.cur = 1;
+      var legal = HF.legalActions(g, 1);
+      var kinds = {};
+      legal.forEach(function (a) { kinds[a.type] = (kinds[a.type] || 0) + 1; });
+      log(legal.length > 1, 'legalActions: ' + legal.length + ' acciones ' + JSON.stringify(kinds));
+      log(!!kinds.endTurn && !!kinds.unit, 'incluye unidad y endTurn');
+      log(!!kinds.treatyPropose, 'incluye diplomacia (proponer tratado)');
+      log(!!kinds.loanRequest, 'incluye mercado de préstamos');
+      log(!!kinds.capitalLoan || !!kinds.bank, 'incluye préstamo de capital o banca');
+      log(HF.legalActions(g, 0).length === 0, 'fuera de turno no enumera');
+
+      // 2) Observación sin fugas
+      var g2 = makeGame(11, 'FULL');
+      var obs = HF.observe(g2, 0);
+      var enemy = obs.cells.filter(function (c) { return c.unit && c.unit.owner !== 0; });
+      log(enemy.length === 0, 'niebla: sin unidades enemigas visibles al inicio');
+      log(obs.cells.length < g2.cells.filter(Boolean).length,
+        'niebla oculta parte del mapa (' + obs.cells.length + ' casillas conocidas)');
+      log(!!obs.diplomacy, 'observación incluye diplomacia');
+      log(JSON.parse(JSON.stringify(obs)).turn === g2.turn, 'observación es JSON puro');
+
+      // 3) Diplomacia de verdad: proponer y responder
+      var g3 = makeGame(13, 'NONE'); g3.cur = 0;
+      var prop = HF.legalActions(g3, 0).find(function (a) { return a.type === 'treatyPropose'; });
+      var r1 = HF.applyAction(g3, prop);
+      log(r1.ok, 'proponer tratado: ' + (r1.msg || 'ok'));
+      g3.cur = 1;
+      var resp = HF.legalActions(g3, 1).find(function (a) {
+        return a.type === 'treatyRespond' && a.response === 'accept'; });
+      log(!!resp, 'el rival ve la propuesta en sus acciones legales');
+      if (resp) log(HF.applyAction(g3, resp).ok, 'aceptar tratado');
+
+      // 4) Partida completa: agente aleatorio (asiento 1) contra el flujo normal
+      var g4 = makeGame(23, 'NONE');
+      var s = 99;
+      var agente = HF.randomAgent(function () {
+        s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; });
+      var turns = 0;
+      for (var t = 0; t < 30 && !g4.over; t++) {
+        HF.endTurn(g4, function (gg, seat) { HF.runAgent(gg, seat, agente); });
+        turns++;
+      }
+      log(turns > 0, 'partida agente externo: ' + turns + ' rondas, turno ' + g4.turn +
+        (g4.over ? ', fin: ' + JSON.stringify(g4.over) : ', sigue en curso'));
+
+      // 5) Determinismo
+      function runDet() {
+        var gg = makeGame(31, 'NONE'), ss = 12345;
+        var ag = HF.randomAgent(function () {
+          ss = (ss * 1103515245 + 12345) % 2147483648; return ss / 2147483648; });
+        for (var i = 0; i < 15 && !gg.over; i++) {
+          HF.endTurn(gg, function (x, seat) { HF.runAgent(x, seat, ag); });
+        }
+        return JSON.stringify(HF.serialize(gg));
+      }
+      log(runDet() === runDet(), 'determinismo: misma semilla y agente, mismo estado');
+    } catch (e) {
+      log(false, 'excepción: ' + (e && e.message));
+    }
+    lines.push('');
+    lines.push(fails ? fails + ' FALLOS' : 'TODO OK');
+    out.innerHTML = lines.map(function (l) {
+      var cls = l.indexOf('FAIL') === 0 ? 'fail' : (l.indexOf('OK') === 0 ? 'ok' : '');
+      return '<span class="' + cls + '">' + l.replace(/</g, '&lt;') + '</span>';
+    }).join('\n');
+  }
+  document.getElementById('run').addEventListener('click', run);
+  run();
+})();
+</script>
+</body>
+</html>

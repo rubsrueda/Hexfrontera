@@ -1,11 +1,11 @@
 // La version del cache debe subir en cada release: si no, el navegador sigue
 // sirviendo el JS viejo y los cambios de arte/tamaÃ±os no llegan a la partida.
-const C = 'federati-v229';
+const C = 'federati-v230';
 const FILES = [
   './', 'index.html', 'css/style.css', 'manifest.json', 'icon.svg', 'ai_patterns_v4.json',
   'fonts/plus-jakarta-sans-latin.woff2', 'fonts/plus-jakarta-sans-latin-ext.woff2', 'fonts/plus-jakarta-sans-cyrillic.woff2',
   'js/util.js', 'js/telemetry.js', 'js/platform.js', 'js/storage.js', 'js/config.js', 'js/security.js', 'js/music.js', 'js/art.js', 'js/artdata.js', 'js/data.js', 'js/links.js', 'js/mapgen.js',
-  'js/engine.js', 'js/ai.js', 'js/board.js', 'js/cloud.js', 'js/auth.js', 'js/progress.js', 'js/i18n.js',
+  'js/engine.js', 'js/ai.js', 'js/agent-api.js', 'js/board.js', 'js/cloud.js', 'js/auth.js', 'js/progress.js', 'js/i18n.js',
   // packs de idioma (pantallas + mensajes de unidades) y capa de traducción de UI
   'js/i18n/en-keys.js', 'js/i18n/phrases.en.js', 'js/i18n/phrases.fr.js', 'js/i18n/phrases.de.js',
   'js/i18n/phrases.it.js', 'js/i18n/phrases.pt.js', 'js/i18n/phrases.ru.js', 'js/i18n/phrases.zh.js',
