@@ -222,21 +222,28 @@ acciones legales de <code>js/agent-api.js</code>: no ve la pantalla.</p>
 
   document.getElementById('bench').addEventListener('click', function () {
     var lines = ['Benchmark IA interna vs IA interna, semillas 1-20, máx. 60 turnos:'];
-    var w0 = 0, w1 = 0, d = 0, towns = 0, cities = 0;
-    try {
-      for (var seed = 1; seed <= 20; seed++) {
+    var w0 = 0, w1 = 0, d = 0, towns = 0, cities = 0, seed = 1;
+    out.textContent = 'Jugando… 0/20';
+    (function step() {
+      try {
         var r = playInternal(seed, 60);
         if (r.winner === 0) w0++; else if (r.winner === 1) w1++; else d++;
         towns += r.a.towns + r.b.towns; cities += r.a.cities + r.b.cities;
         lines.push('semilla ' + seed + ': ' +
           (r.winner === -1 ? 'EMPATE' : 'gana asiento ' + r.winner) + ' · turno ' + r.turns +
           ' · pueblos ' + (r.a.towns + r.b.towns) + ' · ciudades ' + (r.a.cities + r.b.cities));
-      }
-      lines.push('');
-      lines.push('RESUMEN: asiento0 ' + w0 + ' · asiento1 ' + w1 + ' · empates ' + d + ' de 20' +
-        ' · pueblos/partida ' + (towns / 20).toFixed(1) + ' · ciudades/partida ' + (cities / 20).toFixed(1));
-    } catch (e) { lines.push('FAIL · excepción: ' + (e && e.message)); }
-    out.textContent = lines.join('\n');
+        seed++;
+        if (seed <= 20) {
+          out.textContent = lines.join('\n') + '\nJugando… ' + (seed - 1) + '/20';
+          setTimeout(step, 30);
+          return;
+        }
+        lines.push('');
+        lines.push('RESUMEN: asiento0 ' + w0 + ' · asiento1 ' + w1 + ' · empates ' + d + ' de 20' +
+          ' · pueblos/partida ' + (towns / 20).toFixed(1) + ' · ciudades/partida ' + (cities / 20).toFixed(1));
+      } catch (e) { lines.push('FAIL · excepción: ' + (e && e.message)); }
+      out.textContent = lines.join('\n');
+    })();
   });
 
   document.getElementById('series').addEventListener('click', function () {
