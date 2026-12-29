@@ -2384,8 +2384,11 @@
     // Ritmo de obra: una decisión por turno; dos solo si la economía sobra.
     // Antes la IA construía campamento + pueblo el mismo turno y se quedaba
     // sin comida para reclutar (7 campamentos y 5 unidades en 24 turnos).
-    const rich = wood > 110 && food > 55;
-    const maxBuilds = navyNeed ? 1 : (g.difficulty === 'easy' ? 1 : (rich ? 2 : 1));
+    const rich = wood > 80 && food > 40;
+    // Cierre 28-12-2026: 1 obra/turno estrangulaba la economía (benchmark
+    // interno: 50% empates, 4,6 pueblos/partida entre ambos). 2 obras
+    // normales y 3 con excedente; las reservas de tryBuild siguen protegiendo.
+    const maxBuilds = navyNeed ? 1 : (g.difficulty === 'easy' ? 1 : (rich ? 3 : 2));
     let builds = 0;
     const st = ctx.phaseB || phaseBState(g, me, ctx);
     const cityFocus = !!ctx.cityFocus || (st.economyHealthy && st.behindCity && g.turn >= 9 && ((st.m && st.m.newCitiesTotal == null) || (st.m && st.m.newCitiesTotal < 1)));
@@ -2476,7 +2479,7 @@
     //    escaso acerca el reclutamiento y consolida la frontera.
     // Fase B: si ritmo urbano/territorial va retrasado y economía sana, priorizar
     // fundar asentamiento útil (trigo -> madera/oro) antes que reclutamiento extra.
-    if ((g.turn >= 7 && (ctx.frontierActive || settleFocus) && !ctx.threatened && !navyNeed) || (settleFocus && !ctx.threatened && !navyNeed && g.turn >= 5)) {
+    if ((g.turn >= 4 && (ctx.frontierActive || settleFocus) && !ctx.threatened && !navyNeed) || (settleFocus && !ctx.threatened && !navyNeed && g.turn >= 3)) {
       const p = bestCandidate(g, me, ctx, B.PUEBLO, ci => {
         const c = g.cells[ci];
         if (isSettle(c.b)) return -100;
@@ -2503,8 +2506,8 @@
       // bajar el umbral de puntuación requerido.
       const buildBias = HF.aiLearn ? HF.aiLearn.getBuildBias(g, f, 'PUEBLO') : 1.0;
       const threshold = settleFocus ? (buildBias > 1.0 ? 8 : 10) : (buildBias > 1.0 ? 10 : 12);
-      const reserveOk = (f.food || 0) >= 32 && (f.gold || 0) >= 28 && (f.wood || 0) >= 30;
-      if (p && p.score >= threshold && wood >= 25 && food >= 25 && gold >= 20 && (!settleFocus || reserveOk || net.netFood > 1)) {
+      const reserveOk = (f.food || 0) >= 20 && (f.gold || 0) >= 18 && (f.wood || 0) >= 20;
+      if (p && p.score >= threshold && wood >= 18 && food >= 18 && gold >= 14 && (!settleFocus || reserveOk || net.netFood > 1)) {
         // Marca asentamiento fundado para telemetría, pero no debe frenar
         // expansión en opening cuando la economía es sana (regla calibración).
         if (tryBuild(B.PUEBLO, p.ci) && settleFocus) ctx._phaseBSettled = true;
@@ -2557,12 +2560,12 @@
       });
       // Ritmo urbano realista: T7 preparación (no forzar en déficit), T9 hito realista
       // para la primera ciudad nueva; luego solo con netos positivos y reservas.
-      const reservesForCity = (f.food || 0) >= 72 && (f.gold || 0) >= 72 && (f.wood || 0) >= 72;
+      const reservesForCity = (f.food || 0) >= 55 && (f.gold || 0) >= 55 && (f.wood || 0) >= 55;
       const richCity = g.turn >= 7 && (f.gold || 0) > 100 && (f.food || 0) > 100 && (f.wood || 0) > 100;
       // IA-Learning: si el historial muestra que construir ciudades funciona,
       // relajar ligeramente los requisitos de riqueza.
       const buildBias = HF.aiLearn ? HF.aiLearn.getBuildBias(g, f, 'CIUDAD') : 1.0;
-      const cityWealth = buildBias > 1.0 ? 70 : 100;
+      const cityWealth = buildBias > 1.0 ? 60 : 80;
       const firstCityDue = g.turn >= 9 && ((st.m.newCitiesTotal == null) || (st.m.newCitiesTotal < 1));
       // Profundidad: priorizar segunda ciudad cuanto antes para no depender de una sola
       // capital. Requisitos más laxos cuando aún no hay ciudad nueva fundada.
