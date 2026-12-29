@@ -76,10 +76,15 @@ agente aleatorio contra la IA interna, sin interfaz visual.</p>
       var prop = HF.legalActions(g3, 0).find(function (a) { return a.type === 'treatyPropose'; });
       var r1 = HF.applyAction(g3, prop);
       log(r1.ok, 'proponer tratado: ' + (r1.msg || 'ok'));
+      // El motor puede auto-aceptar según disposición; si no, el rival la ve
+      // en sus acciones legales y puede responder.
       g3.cur = 1;
       var resp = HF.legalActions(g3, 1).find(function (a) {
         return a.type === 'treatyRespond' && a.response === 'accept'; });
-      log(!!resp, 'el rival ve la propuesta en sus acciones legales');
+      var active = HF.observe(g3, 1).diplomacy.active.length;
+      log(!!resp || active > 0,
+        resp ? 'el rival ve la propuesta en sus acciones legales'
+             : 'tratado auto-aceptado por el motor (' + active + ' activo)');
       if (resp) log(HF.applyAction(g3, resp).ok, 'aceptar tratado');
 
       // 4) Partida completa: agente aleatorio (asiento 1) contra el flujo normal
@@ -103,7 +108,9 @@ agente aleatorio contra la IA interna, sin interfaz visual.</p>
         for (var i = 0; i < 15 && !gg.over; i++) {
           HF.endTurn(gg, function (x, seat) { HF.runAgent(x, seat, ag); });
         }
-        return JSON.stringify(HF.serialize(gg));
+        var ser = HF.serialize(gg);
+        delete ser.startedAt; delete ser.replayCreatedAt; delete ser.replayId;
+        return JSON.stringify(ser);
       }
       log(runDet() === runDet(), 'determinismo: misma semilla y agente, mismo estado');
     } catch (e) {

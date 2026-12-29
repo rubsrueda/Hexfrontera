@@ -13,7 +13,7 @@ G.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 G.location = { protocol: 'file:' }; G.navigator = { language: 'es' };
 const ctx = vm.createContext(G);
 const files = ['config.js', 'util.js', 'names.js', 'data.js', 'mapgen.js',
-               'diplomacy.js', 'engine.js', 'ai.js', 'agent-api.js'];
+               'diplomacy.js', 'engine.js', 'inflation.js', 'ai.js', 'agent-api.js'];
 for (const f of files) {
   try { vm.runInContext(fs.readFileSync(path.join(JS, f), 'utf8'), ctx, { filename: f }); }
   catch (e) { console.log('carga ' + f + ': ' + e.message); process.exit(1); }
@@ -83,7 +83,9 @@ function makeGame(seed, fog) {
     for (let t = 0; t < 15 && !g.over; t++) {
       HF.endTurn(g, (gg, seat) => HF.runAgent(gg, seat, agente));
     }
-    return JSON.stringify(HF.serialize(g));
+    const ser = HF.serialize(g);
+    delete ser.startedAt; delete ser.replayCreatedAt; delete ser.replayId;
+    return JSON.stringify(ser);
   };
   ok(run() === run(), 'misma semilla y agente => mismo estado final');
 }
