@@ -19,6 +19,7 @@ capital enemiga) contra la IA interna. Solo usa la observación JSON y las
 acciones legales de <code>js/agent-api.js</code>: no ve la pantalla.</p>
 <button id="one">Jugar 1 partida (semilla 42)</button>
 <button id="series">Serie de 10 partidas (semillas 1-10)</button>
+<button id="bench">Benchmark IA interna vs IA interna (20 partidas)</button>
 <pre id="out">Sin jugar todavía.</pre>
 
 <script src="js/util.js"></script>
@@ -194,6 +195,46 @@ acciones legales de <code>js/agent-api.js</code>: no ve la pantalla.</p>
     try {
       var r = playGame(42, 60, function (l) { lines.push(l); });
       lines.push(fmt(r));
+    } catch (e) { lines.push('FAIL · excepción: ' + (e && e.message)); }
+    out.textContent = lines.join('\n');
+  });
+
+  // IA interna contra sí misma: mide cierre (empates) sin ventaja de agente.
+  function playInternal(seed, maxTurns) {
+    var facs = [0, 1].map(function (k) {
+      var t = HF.defaultTribe(); t.name = 'IA' + k; t.human = false; return t;
+    });
+    var g = HF.newGame({ R: 12, seed: seed, biome: 'plains', fog: 'NONE',
+      difficulty: 'normal', factions: facs, mode: 'skirmish',
+      goal: { type: 'conquer' }, startRes: { gold: 250, food: 250, wood: 250 } });
+    g.noReplay = true; g.replayLog = null; g.isReplay = true;
+    HF.startTurn(g, g.f[0]);
+    var guard = 0;
+    while (!g.over && g.turn <= maxTurns && guard++ < 500) {
+      if (g.f[0].alive) { g.cur = 0; HF.aiPlay(g, 0); HF.checkEnd(g); }
+      if (g.over) break;
+      HF.endTurn(g, HF.aiPlay);
+    }
+    var winner = g.over && g.over.winner != null ? g.over.winner : -1;
+    if (winner === -1 && g.over && !g.f[0].alive && g.f[1].alive) winner = 1;
+    return { seed: seed, winner: winner, turns: g.turn, a: metrics(g, 0), b: metrics(g, 1) };
+  }
+
+  document.getElementById('bench').addEventListener('click', function () {
+    var lines = ['Benchmark IA interna vs IA interna, semillas 1-20, máx. 60 turnos:'];
+    var w0 = 0, w1 = 0, d = 0, towns = 0, cities = 0;
+    try {
+      for (var seed = 1; seed <= 20; seed++) {
+        var r = playInternal(seed, 60);
+        if (r.winner === 0) w0++; else if (r.winner === 1) w1++; else d++;
+        towns += r.a.towns + r.b.towns; cities += r.a.cities + r.b.cities;
+        lines.push('semilla ' + seed + ': ' +
+          (r.winner === -1 ? 'EMPATE' : 'gana asiento ' + r.winner) + ' · turno ' + r.turns +
+          ' · pueblos ' + (r.a.towns + r.b.towns) + ' · ciudades ' + (r.a.cities + r.b.cities));
+      }
+      lines.push('');
+      lines.push('RESUMEN: asiento0 ' + w0 + ' · asiento1 ' + w1 + ' · empates ' + d + ' de 20' +
+        ' · pueblos/partida ' + (towns / 20).toFixed(1) + ' · ciudades/partida ' + (cities / 20).toFixed(1));
     } catch (e) { lines.push('FAIL · excepción: ' + (e && e.message)); }
     out.textContent = lines.join('\n');
   });
