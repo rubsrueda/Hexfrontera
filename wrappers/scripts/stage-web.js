@@ -24,7 +24,7 @@ const outArg = argVal('out');
 const OUT = outArg ? path.resolve(process.cwd(), outArg) : path.resolve(__dirname, '..', 'www');
 
 // Raíces de runtime. Todo lo demás queda fuera del paquete.
-const ENTRIES = ['index.html', 'agent-test.html', 'manifest.json', 'icon.svg', 'css', 'js', 'art', 'assets', 'fonts'];
+const ENTRIES = ['index.html', 'agent-test.html', 'agent-play.html', 'manifest.json', 'icon.svg', 'css', 'js', 'art', 'assets', 'fonts'];
 // El service worker solo tiene sentido en el sitio web publicado.
 if (WEB) ENTRIES.push('sw.js');
 
