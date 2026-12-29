@@ -27,10 +27,12 @@ const opt = (n, d) => { const h = args.find(a => a.startsWith('--' + n + '=')); 
 const GENERATIONS = opt('generations', 20);
 const GATE_GAMES = opt('games', 40);
 const SEED0 = opt('seeds', 1000);
-const MAX_TURNS = 60;
+const MAX_TURNS = opt('turns', 60);
+const RADIUS = opt('radius', 12);
 
 /* Motor headless, mismo patrón que tools/ai-benchmark.mjs */
-const sandbox = { console, HF: {}, Date, Math, JSON, Map, Set, Array, Object,
+const quiet = { log(){}, warn(){}, error: console.error };
+const sandbox = { console: quiet, HF: {}, Date, Math, JSON, Map, Set, Array, Object,
   String, Number, Boolean, Error, Int8Array, Int16Array, Int32Array,
   Uint8Array, Float32Array, performance: { now: () => Date.now() },
   setTimeout, clearTimeout, crypto: globalThis.crypto };
@@ -57,7 +59,7 @@ function features(obs, a) {
   else if (a.type === 'recruit') f.recruit = 1;
   else if (a.type === 'build') f[a.buildingName === 'ciudad' ? 'buildCity' : 'buildTown'] = 1;
   else if (a.type === 'unit') {
-    const dest = (obs.cells || []).find(c => c.i === a.to) || {};
+    const dest = obs.byI ? (obs.byI[a.to] || {}) : ((obs.cells || []).find(c => c.i === a.to) || {});
     if (a.kind === 'fuse') f.fuse = 1;
     else if (a.kind === 'atk' || a.kind === 'fire' || a.kind === 'raid') {
       if (dest.building === 'ciudad' || dest.building === 'pueblo') f.attackCity = 1;
@@ -71,21 +73,32 @@ function features(obs, a) {
 }
 const score = (w, f) => FEATURES.reduce((s, k) => s + w[k] * f[k], 0);
 
-function agentWith(w, record) {
-  return { name: 'aprendiz', chooseAction(obs, legal) {
-    let best = null, bestScore = -Infinity;
-    for (const a of legal) {
-      const f = features(obs, a), s = score(w, f);
-      if (s > bestScore) { bestScore = s; best = { a, f }; }
+function playTurn(g, seat, w, record) {
+  // Enumerar una vez y aplicar en orden de puntuación, re-enumerando pocas
+  // veces: legalActions completo por acción es el cuello de botella.
+  for (let round = 0; round < 6 && !g.over && g.cur === seat; round++) {
+    const byI = {}; for (const c of g.cells) if (c) byI[c.i] = { i: c.i, owner: c.o,
+      building: [null,'arbol','camino','campamento','pueblo','ciudad','bastion'][c.b] || null };
+    const obs = { seat, byI };
+    const scored = HF.legalActions(g, seat)
+      .filter(a => !a.willFail && a.type !== 'treatyPropose' && a.type !== 'loanRequest' && a.type !== 'bank')
+      .map(a => ({ a, f: features(obs, a) }))
+      .map(x => ({ ...x, sc: score(w, x.f) }))
+      .sort((x, y) => y.sc - x.sc);
+    let applied = 0;
+    for (const { a, f, sc } of scored) {
+      if (a.type === 'endTurn' || sc <= 0 || applied >= 25) break;
+      const r = HF.applyAction(g, a);
+      if (r && r.ok) { applied++; if (record) record.push(f); }
+      if (g.over) break;
     }
-    if (record && best) record.push(best.f);
-    return best ? best.a : { type: 'endTurn' };
-  }};
+    if (!applied) break;
+  }
 }
 
 function newGame(seed) {
   const facs = [0, 1].map(k => { const t = HF.defaultTribe(); t.name = 'IA' + k; t.human = false; return t; });
-  const g = HF.newGame({ R: 12, seed, biome: 'plains', fog: 'NONE',
+  const g = HF.newGame({ R: RADIUS, seed, biome: 'plains', fog: 'NONE',
     difficulty: 'normal', factions: facs, mode: 'skirmish',
     goal: { type: 'conquer' }, startRes: { gold: 250, food: 250, wood: 250 } });
   g.noReplay = true; g.replayLog = null; g.isReplay = true;
@@ -109,8 +122,8 @@ function play(seed, w, seat, rivalW, record) {
     for (let s = 0; s < 2 && !g.over; s++) {
       if (!g.f[s].alive) continue;
       g.cur = s;
-      if (s === seat) HF.runAgent(g, s, agentWith(w, record));
-      else if (rivalW) HF.runAgent(g, s, agentWith(rivalW, null));
+      if (s === seat) playTurn(g, s, w, record);
+      else if (rivalW) playTurn(g, s, rivalW, null);
       else HF.aiPlay(g, s);
       HF.checkEnd(g);
     }
