@@ -447,21 +447,21 @@
         <div class="small">Producción: 💰${inc.gold} · 🌾${inc.food} · 🪵${inc.wood} por turno</div>
         <div class="card" style="margin:10px 0">
           <div class="row"><b class="grow">Cambiar recursos</b></div>
-          <div style="display:flex;gap:8px;margin:8px 0">
-            <div style="flex:1;display:flex;flex-direction:column;gap:4px">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0">
+            <div style="flex:1 1 200px;min-width:0;display:flex;flex-direction:column;gap:4px">
               <div style="font-size:0.75em;color:#888">Entrego</div>
               <div style="display:flex;gap:4px">
-                <button type="button" class="bank-give" data-res="gold" style="flex:1;padding:8px;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">💰 Oro</button>
-                <button type="button" class="bank-give" data-res="food" style="flex:1;padding:8px;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">🌾 Comida</button>
-                <button type="button" class="bank-give" data-res="wood" style="flex:1;padding:8px;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">🪵 Madera</button>
+                <button type="button" class="bank-give" data-res="gold" style="flex:1 1 0;min-width:0;padding:8px 2px;font-size:0.85em;white-space:nowrap;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">💰 Oro</button>
+                <button type="button" class="bank-give" data-res="food" style="flex:1 1 0;min-width:0;padding:8px 2px;font-size:0.85em;white-space:nowrap;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">🌾 Comida</button>
+                <button type="button" class="bank-give" data-res="wood" style="flex:1 1 0;min-width:0;padding:8px 2px;font-size:0.85em;white-space:nowrap;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">🪵 Madera</button>
               </div>
             </div>
-            <div style="flex:1;display:flex;flex-direction:column;gap:4px">
+            <div style="flex:1 1 200px;min-width:0;display:flex;flex-direction:column;gap:4px">
               <div style="font-size:0.75em;color:#888">Recibo</div>
               <div style="display:flex;gap:4px">
-                <button type="button" class="bank-get" data-res="food" style="flex:1;padding:8px;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">🌾 Comida</button>
-                <button type="button" class="bank-get" data-res="wood" style="flex:1;padding:8px;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">🪵 Madera</button>
-                <button type="button" class="bank-get" data-res="gold" style="flex:1;padding:8px;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">💰 Oro</button>
+                <button type="button" class="bank-get" data-res="food" style="flex:1 1 0;min-width:0;padding:8px 2px;font-size:0.85em;white-space:nowrap;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">🌾 Comida</button>
+                <button type="button" class="bank-get" data-res="wood" style="flex:1 1 0;min-width:0;padding:8px 2px;font-size:0.85em;white-space:nowrap;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">🪵 Madera</button>
+                <button type="button" class="bank-get" data-res="gold" style="flex:1 1 0;min-width:0;padding:8px 2px;font-size:0.85em;white-space:nowrap;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">💰 Oro</button>
               </div>
             </div>
           </div>
@@ -603,8 +603,8 @@
         <label>Recurso</label>
         <div style="display:flex;gap:6px;margin:6px 0">
           <button type="button" class="ck-res" data-res="gold" style="flex:1;padding:8px;border:2px solid #fbbf24;background:#3a3a6e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">💰 Oro (${st.gold})</button>
-          <button type="button" class="ck-res" data-res="food" style="flex:1;padding:8px;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">🌾 Comida (${st.food})</button>
-          <button type="button" class="ck-res" data-res="wood" style="flex:1;padding:8px;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">🪵 Madera (${st.wood})</button>
+          <button type="button" class="ck-res" data-res="food" style="flex:1 1 0;min-width:0;padding:8px 2px;font-size:0.85em;white-space:nowrap;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">🌾 Comida (${st.food})</button>
+          <button type="button" class="ck-res" data-res="wood" style="flex:1 1 0;min-width:0;padding:8px 2px;font-size:0.85em;white-space:nowrap;border:2px solid #444;background:#24243e;color:#fff;border-radius:5px;cursor:pointer;font-weight:700">🪵 Madera (${st.wood})</button>
         </div>
         <label>Cantidad (máx. 50)</label>
         <input id="ckQty" type="number" min="1" max="50" value="50">
