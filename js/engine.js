@@ -2559,6 +2559,55 @@
     return { ok: true, cost: cost, exact: exact, qty: qty, target: target, rate: q.rate };
   };
 
+  // Banca completa: cualquier dirección (oro→recurso, recurso→oro,
+  // recurso→recurso). Antes la venta vivía en la UI sin registrarse en el
+  // replayLog: la repetición se desincronizaba y daba errores inexistentes.
+  HF.bankTrade = function (g, ci, give, get, qty) {
+    if (!g || g.over) return { ok: false, msg: 'Partida terminada' };
+    const f = g.f[g.cur], c = g.cells[ci];
+    if (!f || !f.alive) return { ok: false, msg: 'Facción no válida' };
+    if (!c || c.o !== f.id || !c.cap || c.b !== B.CIUDAD) return { ok: false, msg: 'Solo en una ciudad capital' };
+    qty = Math.floor(+qty || 0);
+    if (qty <= 0) return { ok: false, msg: 'Cantidad no válida' };
+    if (give === get) return { ok: false, msg: 'Recurso no válido' };
+    let r;
+    if (give === 'gold') {
+      r = HF.bankExchange(g, ci, get, qty); // ya registra [10,...]
+      return r;
+    }
+    const comp = c.comp != null ? c.comp : 0;
+    const stock = f.stock && f.stock[comp];
+    if (!stock) return { ok: false, msg: 'La capital no tiene tesorería conectada' };
+    const qGive = HF.bankQuote(g, f, give);
+    if (!qGive) return { ok: false, msg: 'No produces ese recurso' };
+    if (get === 'gold') {
+      const oroObtenido = Math.floor(qty * qGive.rate);
+      if ((stock[give] || 0) < qty) return { ok: false, msg: 'No tienes suficiente recurso' };
+      if (f.human && !g.noReplay) snap(g);
+      stock[give] -= qty;
+      stock.gold = (stock.gold || 0) + oroObtenido;
+      syncTotals(f);
+      r = { ok: true, qty, target: 'gold', gold: oroObtenido, rate: qGive.rate };
+    } else {
+      const qGet = HF.bankQuote(g, f, get);
+      if (!qGet) return { ok: false, msg: 'No produces ese recurso' };
+      const oroNecesario = Math.ceil(Math.round(qGet.rate * qty * 1000) / 1000);
+      const giveNeeded = Math.ceil(oroNecesario / qGive.rate);
+      if ((stock[give] || 0) < giveNeeded) return { ok: false, msg: 'No tienes suficiente recurso' };
+      const oroObtenido = Math.floor(giveNeeded * qGive.rate);
+      if (oroObtenido < oroNecesario) return { ok: false, msg: 'No se obtiene suficiente oro para la compra' };
+      if (f.human && !g.noReplay) snap(g);
+      stock[give] -= giveNeeded;
+      stock.gold = (stock.gold || 0) + oroObtenido - oroNecesario;
+      stock[get] = (stock[get] || 0) + qty;
+      syncTotals(f);
+      r = { ok: true, qty, target: get, giveNeeded, rate: qGive.rate };
+    }
+    HF.updateFog(g);
+    if (g.replayLog && !g.noReplay) g.replayLog.push([11, ci, give, get, qty]);
+    return r;
+  };
+
   // ---------- niebla ----------
   HF.updateFog = function (g, seat) {
     console.log('updateFog - fog:', g.fog, 'fogMap:', g.fogMap ? 'exists' : 'null', 'cells:', g.cells ? g.cells.length : 0);

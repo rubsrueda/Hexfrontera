@@ -497,109 +497,11 @@
           const qGet = getRes === 'gold' ? null : HF.bankQuote(g, f, getRes);
 
           // Caso 1: Oro → Recurso
-          if (giveRes === 'gold') {
-            if (!qGet) {
-              quote.innerHTML = `No produces ${RN[getRes]}: no se puede comprar.`;
-              ok.disabled = true;
-              return;
-            }
-            const exact = Math.round(qGet.rate * qty * 1000) / 1000, cost = Math.ceil(exact);
-            quote.innerHTML = `${qty} ${ICON[getRes]}${RN[getRes]} = ${fmt(exact)} oro (se cobran <b>${cost}</b>)`;
-            ok.disabled = (st.gold || 0) < cost;
-            return;
-          }
-
-          // Caso 2: Recurso → Oro
-          if (getRes === 'gold') {
-            if (!qGive) {
-              quote.innerHTML = `No produces ${RN[giveRes]}: no se puede entregar.`;
-              ok.disabled = true;
-              return;
-            }
-            const oroObtenido = Math.floor(qty * qGive.rate);
-            const giveHave = st[giveRes] || 0;
-            quote.innerHTML = `${qty} ${ICON[giveRes]}${RN[giveRes]} → ${oroObtenido} ${ICON.gold}${RN.gold}`;
-            ok.disabled = giveHave < qty;
-            return;
-          }
-
-          // Caso 3: Recurso → Recurso (vía oro)
-          if (!qGive || !qGet) {
-            quote.innerHTML = 'No se puede realizar este intercambio.';
-            ok.disabled = true;
-            return;
-          }
-          const exactGet = Math.round(qGet.rate * qty * 1000) / 1000;
-          const oroNecesario = Math.ceil(exactGet);
-          const giveNeeded = Math.ceil(oroNecesario / qGive.rate);
-          const giveHave = st[giveRes] || 0;
-          quote.innerHTML = `${giveNeeded} ${ICON[giveRes]}${RN[giveRes]} → ${qty} ${ICON[getRes]}${RN[getRes]}`;
-          ok.disabled = giveHave < giveNeeded;
-        };
-        m.querySelectorAll('.bank-give').forEach(b => {
-          b.onclick = () => { giveRes = b.dataset.res; setSel('bank-give', giveRes, true); paint(); };
-        });
-        m.querySelectorAll('.bank-get').forEach(b => {
-          b.onclick = () => { getRes = b.dataset.res; setSel('bank-get', getRes, true); paint(); };
-        });
-        inp.oninput = paint;
-        paint();
-        ok.onclick = () => {
-          const qty = Math.max(1, Math.floor(+inp.value || 0));
-          const comp = c.comp != null ? c.comp : 0;
-          const stock = f.stock && f.stock[comp];
-          if (!stock) { HF.sfx('error'); HF.toast('La capital no tiene tesorería conectada'); return; }
-
-          // En línea con v5: cualquier intercambio (oro→recurso, recurso→oro,
-          // recurso→recurso) se envía como acción remota; el host valida y aplica.
-          const room = g.online && HF.online.room && HF.online.room();
-          if (g.online && Number(room && room.setup_json && room.setup_json.turns_version) === 5) {
-            HF.closeModal();
-            sendOnlineAction({ k: 'bank', ci: ci, give: giveRes, get: getRes, qty: qty });
-            return;
-          }
-
-          if (giveRes === 'gold') {
-            // Oro → recurso: usar bankExchange (ya hace syncTotals internamente)
-            const r = HF.bankExchange(g, ci, getRes, qty);
-            if (!r.ok) { HF.sfx('error'); HF.toast(r.msg); return; }
-            HF.toast(`Banca: +${r.qty} ${RN[r.target]} por ${r.cost} oro`);
-          } else {
-            // Recurso → oro (y posiblemente → otro recurso): vender giveRes por oro
-            const qGive = HF.bankQuote(g, f, giveRes);
-            const qGet = getRes === 'gold' ? null : HF.bankQuote(g, f, getRes);
-            if (!qGive) { HF.sfx('error'); HF.toast(`No produces ${RN[giveRes]}`); return; }
-
-            if (getRes === 'gold') {
-              // Recurso → Oro: vender qty de giveRes por oro
-              const oroObtenido = Math.floor(qty * qGive.rate);
-              if ((stock[giveRes] || 0) < qty) {
-                HF.sfx('error'); HF.toast(`No tienes suficiente ${RN[giveRes]}`); return;
-              }
-              stock[giveRes] -= qty;
-              stock.gold = (stock.gold || 0) + oroObtenido;
-              HF.syncTotals(f);
-              HF.toast(`Banca: ${qty} ${ICON[giveRes]}${RN[giveRes]} → ${oroObtenido} ${ICON.gold}${RN.gold}`);
-            } else {
-              // Recurso → Recurso: vender giveRes por oro, luego comprar getRes
-              if (!qGet) { HF.sfx('error'); HF.toast(`No produces ${RN[getRes]}`); return; }
-              const exactGet = Math.round(qGet.rate * qty * 1000) / 1000;
-              const oroNecesario = Math.ceil(exactGet);
-              const giveNeeded = Math.ceil(oroNecesario / qGive.rate);
-              if ((stock[giveRes] || 0) < giveNeeded) {
-                HF.sfx('error'); HF.toast(`No tienes suficiente ${RN[giveRes]}`); return;
-              }
-              const oroObtenido = Math.floor(giveNeeded * qGive.rate);
-              if (oroObtenido < oroNecesario) {
-                HF.sfx('error'); HF.toast('No se obtiene suficiente oro para la compra'); return;
-              }
-              stock[giveRes] -= giveNeeded;
-              stock.gold = (stock.gold || 0) + oroObtenido - oroNecesario;
-              stock[getRes] = (stock[getRes] || 0) + qty;
-              HF.syncTotals(f);
-              HF.toast(`Banca: ${giveNeeded} ${ICON[giveRes]}${RN[giveRes]} → ${qty} ${ICON[getRes]}${RN[getRes]}`);
-            }
-          }
+          // Toda la banca pasa por el motor (HF.bankTrade): registra en el
+          // replayLog también la venta, antes invisible para la repetición.
+          const r = HF.bankTrade(g, ci, giveRes, getRes, qty);
+          if (!r.ok) { HF.sfx('error'); HF.toast(r.msg); return; }
+          HF.toast(`Banca: ${qty} ${ICON[getRes]}${RN[getRes]} listo`);
           // Asegurar que los totales globales se recalculen y el HUD se refresque
           HF.syncTotals(f);
           HF.sfx('good');
