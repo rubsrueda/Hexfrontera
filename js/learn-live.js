@@ -85,6 +85,15 @@
   hook('bankExchange', 'bank', (a, r) => ({ target: a[2], qty: a[3], rate: r.rate || null, cost: r.cost || null }));
   hook('loan', 'loan', () => ({}));
 
+  const origCheckEnd = HF.checkEnd;
+  if (typeof origCheckEnd === 'function') {
+    HF.checkEnd = function (g) {
+      const r = origCheckEnd.apply(this, arguments);
+      if (g && g.over && rows.length) finish(g);
+      return r;
+    };
+  }
+
   HF.learnLive = {
     rows: () => rows.slice(),
     saved: () => { try { return JSON.parse(G.localStorage.getItem(KEY) || '[]'); } catch (e) { return []; } },
