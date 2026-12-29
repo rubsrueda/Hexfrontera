@@ -45,7 +45,7 @@ acciones legales de <code>js/agent-api.js</code>: no ve la pantalla.</p>
      5. Fusionar solo junto al enemigo. Nada de diplomacia que frene la guerra. */
   function closingAgent() {
     return {
-      name: 'cierre-v1',
+      name: 'cierre-v2',
       chooseAction: function (obs, legal) {
         var byI = {};
         obs.cells.forEach(function (c) { byI[c.i] = c; });
@@ -94,6 +94,8 @@ acciones legales de <code>js/agent-api.js</code>: no ve la pantalla.</p>
           } else if (a.type === 'recruit') {
             to = byI[a.cell]; if (!to) return;
             s = 500;
+            if (obs.me.food < 40) s -= 350;      // no reclutar hasta hambre
+            if (obs.me.food < 15) s -= 400;
             if (a.unit === 'INF') s += 120;
             else if (a.unit === 'ARC') s += 100;
             else if (a.unit === 'CAB') s += 60;
@@ -104,8 +106,9 @@ acciones legales de <code>js/agent-api.js</code>: no ve la pantalla.</p>
             var front = myCities.some(function (c) { return threatened(c) && dist(to, c) <= 2; });
             if (front) s += 250;
           } else if (a.type === 'build') {
-            if (a.buildingName === 'ciudad') s = 650;
-            else if (a.buildingName === 'pueblo') s = 600;
+            var towns = myCities.filter(function (c) { return c.building === 'pueblo'; }).length;
+            if (a.buildingName === 'ciudad') s = 800;
+            else if (a.buildingName === 'pueblo') s = towns < 6 ? 780 : 550;
             else if (a.buildingName === 'bastion') s = 350;
             else if (a.buildingName === 'campamento') s = 300;
             else s = 50; // camino
@@ -171,6 +174,7 @@ acciones legales de <code>js/agent-api.js</code>: no ve la pantalla.</p>
       }
     }
     var winner = g.over && g.over.winner != null ? g.over.winner : -1;
+    if (winner === -1 && g.over && !g.f[0].alive && g.f[1].alive) winner = 1;
     return { seed: seed, winner: winner, turns: g.turn,
              reason: g.over ? (g.over.reason || '') : 'sin resolver en ' + maxTurns + ' turnos',
              a: metrics(g, 0), b: metrics(g, 1) };
