@@ -2560,12 +2560,12 @@
       });
       // Ritmo urbano realista: T7 preparación (no forzar en déficit), T9 hito realista
       // para la primera ciudad nueva; luego solo con netos positivos y reservas.
-      const reservesForCity = (f.food || 0) >= 55 && (f.gold || 0) >= 55 && (f.wood || 0) >= 55;
+      const reservesForCity = (f.food || 0) >= 72 && (f.gold || 0) >= 72 && (f.wood || 0) >= 72;
       const richCity = g.turn >= 7 && (f.gold || 0) > 100 && (f.food || 0) > 100 && (f.wood || 0) > 100;
       // IA-Learning: si el historial muestra que construir ciudades funciona,
       // relajar ligeramente los requisitos de riqueza.
       const buildBias = HF.aiLearn ? HF.aiLearn.getBuildBias(g, f, 'CIUDAD') : 1.0;
-      const cityWealth = buildBias > 1.0 ? 60 : 80;
+      const cityWealth = buildBias > 1.0 ? 70 : 100;
       const firstCityDue = g.turn >= 9 && ((st.m.newCitiesTotal == null) || (st.m.newCitiesTotal < 1));
       // Profundidad: priorizar segunda ciudad cuanto antes para no depender de una sola
       // capital. Requisitos más laxos cuando aún no hay ciudad nueva fundada.
