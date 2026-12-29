@@ -497,12 +497,67 @@
           const qGet = getRes === 'gold' ? null : HF.bankQuote(g, f, getRes);
 
           // Caso 1: Oro → Recurso
+          if (giveRes === 'gold') {
+            if (!qGet) {
+              quote.innerHTML = `No produces ${RN[getRes]}: no se puede comprar.`;
+              ok.disabled = true;
+              return;
+            }
+            const exact = Math.round(qGet.rate * qty * 1000) / 1000, cost = Math.ceil(exact);
+            quote.innerHTML = `${qty} ${ICON[getRes]}${RN[getRes]} = ${fmt(exact)} oro (se cobran <b>${cost}</b>)`;
+            ok.disabled = (st.gold || 0) < cost;
+            return;
+          }
+
+          // Caso 2: Recurso → Oro
+          if (getRes === 'gold') {
+            if (!qGive) {
+              quote.innerHTML = `No produces ${RN[giveRes]}: no se puede entregar.`;
+              ok.disabled = true;
+              return;
+            }
+            const oroObtenido = Math.floor(qty * qGive.rate);
+            const giveHave = st[giveRes] || 0;
+            quote.innerHTML = `${qty} ${ICON[giveRes]}${RN[giveRes]} → ${oroObtenido} ${ICON.gold}${RN.gold}`;
+            ok.disabled = giveHave < qty;
+            return;
+          }
+
+          // Caso 3: Recurso → Recurso (vía oro)
+          if (!qGive || !qGet) {
+            quote.innerHTML = 'No se puede realizar este intercambio.';
+            ok.disabled = true;
+            return;
+          }
+          const exactGet = Math.round(qGet.rate * qty * 1000) / 1000;
+          const oroNecesario = Math.ceil(exactGet);
+          const giveNeeded = Math.ceil(oroNecesario / qGive.rate);
+          const giveHave = st[giveRes] || 0;
+          quote.innerHTML = `${giveNeeded} ${ICON[giveRes]}${RN[giveRes]} → ${qty} ${ICON[getRes]}${RN[getRes]}`;
+          ok.disabled = giveHave < giveNeeded;
+        };
+        m.querySelectorAll('.bank-give').forEach(b => {
+          b.onclick = () => { giveRes = b.dataset.res; setSel('bank-give', giveRes, true); paint(); };
+        });
+        m.querySelectorAll('.bank-get').forEach(b => {
+          b.onclick = () => { getRes = b.dataset.res; setSel('bank-get', getRes, true); paint(); };
+        });
+        inp.oninput = paint;
+        paint();
+        ok.onclick = () => {
+          const qty = Math.max(1, Math.floor(+inp.value || 0));
+          // En línea v5: se envía como acción remota; el host valida y aplica.
+          const room = g.online && HF.online.room && HF.online.room();
+          if (g.online && Number(room && room.setup_json && room.setup_json.turns_version) === 5) {
+            HF.closeModal();
+            sendOnlineAction({ k: 'bank', ci: ci, give: giveRes, get: getRes, qty: qty });
+            return;
+          }
           // Toda la banca pasa por el motor (HF.bankTrade): registra en el
           // replayLog también la venta, antes invisible para la repetición.
           const r = HF.bankTrade(g, ci, giveRes, getRes, qty);
           if (!r.ok) { HF.sfx('error'); HF.toast(r.msg); return; }
           HF.toast(`Banca: ${qty} ${ICON[getRes]}${RN[getRes]} listo`);
-          // Asegurar que los totales globales se recalculen y el HUD se refresque
           HF.syncTotals(f);
           HF.sfx('good');
           HF.closeModal();
