@@ -87,6 +87,42 @@
   function ev(g, i, txt, kind) { g.events.push({ i, txt, kind: kind || 'info', turn: g.turn }); if (g.events.length > 60) g.events.shift(); }
 
   // ---------- creación ----------
+  // Foto mínima del estado inicial para la repetición. Sin ella, el visor
+  // regenera el mapa desde la semilla con el mapgen/config ACTUALES: si el
+  // generador cambió desde que se creó la partida (o el cliente llevaba JS
+  // cacheado de otra versión), capitales y terreno salen distintos y la
+  // repetición se desincroniza desde la primera acción (VEQSV, 29-12-2026:
+  // banca registrada en la casilla 194, capital reconstruida en la 213,
+  // 232 de 244 acciones imposibles de reconstruir). Con la foto, la
+  // repetición arranca del mapa exacto que se jugó.
+  HF.replayInitSnapshot = function (g) {
+    save_rs(g);
+    const cells = [];
+    for (const c of g.cells) {
+      if (!c) continue;
+      if (!c.t && !c.res && !c.b && c.o === -1 && !c.cap && !c.city && !c.u && !c.tomb && !c.br && !c.noCamp) continue;
+      const d = { i: c.i };
+      if (c.t) d.t = c.t;
+      if (c.res) d.res = c.res;
+      if (c.b) d.b = c.b;
+      d.o = c.o;
+      if (c.cap) d.cap = c.cap;
+      if (c.city) d.city = c.city;
+      if (c.tomb) d.tomb = c.tomb;
+      if (c.br) d.br = c.br;
+      if (c.noCamp) d.noCamp = c.noCamp;
+      if (c.u) d.u = JSON.parse(JSON.stringify(c.u));
+      cells.push(d);
+    }
+    return {
+      cells,
+      rs: g.rs,
+      f: g.f.map(f => ({
+        stock: f.stock ? JSON.parse(JSON.stringify(f.stock)) : null,
+        gold: f.gold, food: f.food, wood: f.wood
+      }))
+    };
+  };
   HF.newGame = function (o) {
     console.log('newGame - mode:', o.mode, 'fog:', o.fog, 'R:', o.R, 'factions:', o.factions.length);
     const nF = o.factions.length;
@@ -177,6 +213,8 @@
     // sus convoyes en el mapa listos para ser asaltados.
     HF.syncCaravans(g);
     save_rs(g);
+    // Foto inicial para que la repetición no dependa de regenerar el mapa.
+    if (!o.isReplay) { try { g._replayInit = HF.replayInitSnapshot(g); } catch (e) { g._replayInit = null; } }
     return g;
   };
 
@@ -3066,6 +3104,7 @@
     if (g.replayCreatedAt) o.replayCreatedAt = g.replayCreatedAt;
     o.fogMap = g.fogMap ? Array.from(g.fogMap) : null;
     if (g._customCells) o._customCells = g._customCells;
+    if (g._replayInit) o._replayInit = g._replayInit;
     o.cells = g.cells.map(c => {
       if (!c) return null;
       const d = { i: c.i, q: c.q, r: c.r };
@@ -3150,6 +3189,7 @@
     for (const c of g.cells) if (c && c.u && c.u.pa !== undefined) { c.u.mv = c.u.at = c.u.pa; delete c.u.pa; }
     g.fogMap = o.fogMap ? Int8Array.from(o.fogMap) : null;
     g._customCells = o._customCells || null;
+    g._replayInit = o._replayInit || null;
     g.supInit = false;
     HF.supply(g); g.supInit = true;
     HF.initStock(g);

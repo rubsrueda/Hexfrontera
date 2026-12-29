@@ -320,7 +320,7 @@
     const cues = [];
     if (!payload || !payload.setup || !Array.isArray(payload.log) || !HF.newGame || !HF.replayApply) return cues;
     let sim;
-    try { sim = HF.newGame(Object.assign({}, payload.setup, { isReplay: true, noReplay: true })); }
+    try { sim = HF.replayStart ? HF.replayStart(payload) : HF.newGame(Object.assign({}, payload.setup, { isReplay: true, noReplay: true })); sim.noReplay = true; }
     catch (e) { return cues; }
 
     let before = snapshot(sim);

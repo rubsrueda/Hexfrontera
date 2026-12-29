@@ -731,12 +731,15 @@
     else if (entry[0] === 5) r = HF.loan(sim, entry[1]);
     else if (entry[0] === 9) r = HF.sendCargo(sim, entry[1], entry[2], entry[3], entry[4]);
     else if (entry[0] === 10) r = HF.bankExchange(sim, entry[3], entry[1], entry[2]);
+    else if (entry[0] === 11) r = HF.bankTradeLegacy(sim, entry[1], entry[2], entry[3], entry[4]);
+    else if (entry[0] === 12) r = HF.bankTrade(sim, entry[1], entry[2], entry[3], entry[4]);
     if (r && !r.ok) throw new Error(r.msg || 'acción no válida');
     return r;
   };
 
   const makeSim = payload => {
-    const sim = HF.newGame(Object.assign({}, payload.setup, { isReplay: true }));
+    const sim = HF.replayStart ? HF.replayStart(payload)
+      : HF.newGame(Object.assign({}, payload.setup, { isReplay: true }));
     sim.fog = 'NONE';
     sim.fogMap = null;
     sim.noReplay = true;

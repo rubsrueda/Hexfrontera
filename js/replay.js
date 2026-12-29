@@ -29,6 +29,9 @@
     setup: {
       mode: g.mode, seed: g.seed, R: g.R, biome: g.biome, fog: g.fog, difficulty: g.difficulty,
       goal: g.goal, meta: g.meta, startRes: g.startRes, customCells: g._customCells || null,
+      // Foto del mapa inicial exacto: sin ella la repetición regenera el
+      // mapa con el generador actual y se desincroniza si este cambió.
+      init: g._replayInit || null,
       factions: g.f.map(f => ({
         name: f.name, color: f.color, crest: f.crest, human: f.human,
         tags: f.tags, alma_path: f.alma_path, arma_path: f.arma_path, victoria_path: f.victoria_path
@@ -89,6 +92,34 @@
     return r;
   };
 
+  // Arranque exacto de una repetición, compartido por el visor, el caster
+  // y el entrenamiento. Con foto inicial (setup.init) se reconstruye el
+  // mapa que se jugó, con su RNG y tesorerías, SIN startTurn extra: en la
+  // partida real startGame no cobra el primer turno, y cobrarlo aquí
+  // desincronizaba los recursos. Sin foto (repeticiones antiguas) se
+  // mantiene el arranque histórico desde la semilla.
+  HF.replayStart = function (payload) {
+    const setup = Object.assign({}, payload.setup);
+    const init = setup.init || null;
+    delete setup.init;
+    if (init && Array.isArray(init.cells) && init.cells.length) setup.customCells = init.cells;
+    const g = HF.newGame(Object.assign({}, setup, { isReplay: true }));
+    if (init) {
+      if (init.rs != null) { g.rs = init.rs >>> 0; g._rng = null; }
+      if (Array.isArray(init.f)) init.f.forEach((sf, i) => {
+        const f = g.f[i];
+        if (!f || !sf) return;
+        if (sf.stock) f.stock = JSON.parse(JSON.stringify(sf.stock));
+        if (HF.syncTotals && f.stock) HF.syncTotals(f);
+        else { f.gold = sf.gold; f.food = sf.food; f.wood = sf.wood; }
+      });
+      HF.supply(g);
+    } else {
+      HF.startTurn(g, g.f[0]);
+    }
+    return g;
+  };
+
   HF.replayCodePrompt = function () {
     HF.modal(`<h3>🎬 Ver repetición</h3><p class="dim small">Pega el código o el enlace completo que te compartieron (también enlaces de mapa).</p>
       <textarea id="repInput" placeholder="#replay=… o https://…#replay=…" style="min-height:90px"></textarea>
@@ -132,11 +163,7 @@
     if (HF.bgm) HF.bgm.stop();
     let g;
     try {
-      g = HF.newGame(Object.assign({}, payload.setup, { isReplay: true }));
-      // Inicializar el primer turno igual que en una partida real:
-      // startGame llama a startTurn para refrescar movimientos, recalcular suministro,
-      // crear campamentos automáticos, procesar veteranos, etc.
-      HF.startTurn(g, g.f[0]);
+      g = HF.replayStart(payload);
     } catch (e) {
       console.error(e); HF.go('hub'); HF.toast('No se pudo reconstruir la repetición'); return;
     }
@@ -182,10 +209,23 @@
     };
     const apply = t => HF.replayApply(g, t);
     const stopTimer = () => { if (timer) { clearInterval(timer); timer = 0; } };
+    // Una acción que no se reconstruye no detiene la repetición (antes
+    // «Solo en una ciudad capital» la paraba y otros errores se tapaban
+    // como «benignos»): se cuenta y al final se dice el total, para que
+    // una repetición desincronizada no parezca limpia.
+    let replayErrors = 0;
+    const noteError = e => {
+      console.error('Replay', e);
+      replayErrors++;
+      const msg = (e && e.message) || 'acción no válida';
+      if (replayErrors <= 3) HF.toast('⚠️ Repetición: ' + msg, 2000);
+      else if (replayErrors === 4) HF.toast('⚠️ Repetición desincronizada: sigo hasta el final y te digo el total', 3000);
+    };
     const finish = () => {
       if (done) return; done = true; playing = false; stopTimer(); render();
       HF.modal(`<h3 style="text-align:center">🏆 Partida Concluida</h3>
         <p style="text-align:center">La repetición terminó en el turno <b>${g.turn}</b>${g.over ? (g.over.won ? ' · Victoria de ' + HF.esc(g.f[0].name) : ' · Derrota') : ''}.</p>
+        ${replayErrors ? `<p style="text-align:center" class="neg">⚠️ ${replayErrors} de ${log.length} acciones no se pudieron reconstruir: esta repetición está desincronizada (grabada sin foto del mapa inicial o con otra versión del juego).</p>` : ''}
         <div class="row"><button id="btnReplayRestart">🔄 Repetir</button><button id="btnPlayThisMap" class="pri grow">⚔️ ¿Puedes superarlo? Jugar este mapa</button><button id="btnReplayMenu">🏠 Menú</button></div>`, m => {
         m.querySelector('#btnReplayRestart').onclick = () => { skipSurvey = true; HF.playReplay(payload); };
         m.querySelector('#btnReplayMenu').onclick = () => {
@@ -199,6 +239,8 @@
           HF.closeModal();
           try { history.replaceState(null, '', location.pathname); } catch (e) { }
           const setup = Object.assign({}, payload.setup, { mode: 'skirmish', isReplay: false });
+          if (setup.init && Array.isArray(setup.init.cells)) setup.customCells = setup.init.cells;
+          delete setup.init;
           try { HF.startGame(HF.newGame(setup)); } catch (e) { console.error(e); HF.go('hub'); }
         };
       });
@@ -211,8 +253,6 @@
         });
       }
     };
-    let replayErrors = 0;
-    const MAX_REPLAY_ERRORS = 50;
     const stepOnce = () => {
       if (done) return;
       if (cursor >= log.length) return finish();
@@ -220,24 +260,7 @@
       const before = needSnap ? HF.replayCaster.snapshot(g) : null;
       const t = log[cursor++];
       try { apply(t); }
-      catch (e) {
-        console.error('Replay', e);
-        const msg = e.message || 'acción no válida';
-        const benign = msg.includes('No es tu unidad') ||
-                       msg.includes('Casilla no válida') ||
-                       msg.includes('provincia sin recursos') ||
-                       msg.includes('Destino no válido') ||
-                       msg.includes('Sin ataque disponible') ||
-                       msg.includes('Acción no disponible');
-        if (benign) {
-          replayErrors++;
-          if (replayErrors <= 5) HF.toast('⚠️ Repetición: ' + msg, 2000);
-          else if (replayErrors === 6) HF.toast('⚠️ Repetición: múltiples errores benignos, continuando...', 3000);
-          if (replayErrors > MAX_REPLAY_ERRORS) { playing = false; stopTimer(); HF.toast('Repetición detenida: demasiados errores'); render(); return; }
-        } else {
-          playing = false; stopTimer(); HF.toast('Repetición detenida: ' + msg); render(); return;
-        }
-      }
+      catch (e) { noteError(e); }
       HF.sfx('click');
       render();
       if (caster) caster.observe(cursor, before, needSnap ? HF.replayCaster.snapshot(g) : null, g, t);
@@ -253,17 +276,7 @@
       while (cursor < end) {
         const t = log[cursor++];
         try { apply(t); }
-        catch (e) {
-          console.error('Replay', e);
-          const msg = e.message || 'acción no válida';
-          const benign = msg.includes('No es tu unidad') ||
-                         msg.includes('Casilla no válida') ||
-                         msg.includes('provincia sin recursos') ||
-                         msg.includes('Destino no válido') ||
-                         msg.includes('Sin ataque disponible') ||
-                         msg.includes('Acción no disponible');
-          if (!benign) { playing = false; break; }
-        }
+        catch (e) { noteError(e); }
       }
       render();
       if (cursor >= log.length) finish();
