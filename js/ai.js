@@ -2384,11 +2384,11 @@
     // Ritmo de obra: una decisión por turno; dos solo si la economía sobra.
     // Antes la IA construía campamento + pueblo el mismo turno y se quedaba
     // sin comida para reclutar (7 campamentos y 5 unidades en 24 turnos).
-    const rich = wood > 80 && food > 40;
-    // Cierre 28-12-2026: 1 obra/turno estrangulaba la economía (benchmark
-    // interno: 50% empates, 4,6 pueblos/partida entre ambos). 2 obras
-    // normales y 3 con excedente; las reservas de tryBuild siguen protegiendo.
-    const maxBuilds = navyNeed ? 1 : (g.difficulty === 'easy' ? 1 : (rich ? 3 : 2));
+    const rich = wood > 110 && food > 55;
+    // Cierre 28-12-2026: probado 2-3 obras/turno -> spam de ciudades y
+    // empates 17/20 (benchmark interno). El ritmo original se mantiene;
+    // la mejora debe venir de presión/defensa, no de construir más.
+    const maxBuilds = navyNeed ? 1 : (g.difficulty === 'easy' ? 1 : (rich ? 2 : 1));
     let builds = 0;
     const st = ctx.phaseB || phaseBState(g, me, ctx);
     const cityFocus = !!ctx.cityFocus || (st.economyHealthy && st.behindCity && g.turn >= 9 && ((st.m && st.m.newCitiesTotal == null) || (st.m && st.m.newCitiesTotal < 1)));
