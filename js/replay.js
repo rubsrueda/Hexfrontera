@@ -83,7 +83,8 @@
     else if (t[0] === 5) r = HF.loan(g, t[1]);
     else if (t[0] === 9) r = HF.sendCargo(g, t[1], t[2], t[3], t[4]);
     else if (t[0] === 10) r = HF.bankExchange(g, t[3], t[1], t[2]);
-    else if (t[0] === 11) r = HF.bankTrade(g, t[1], t[2], t[3], t[4]);
+    else if (t[0] === 11) r = HF.bankTradeLegacy(g, t[1], t[2], t[3], t[4]); // qty antigua
+    else if (t[0] === 12) r = HF.bankTrade(g, t[1], t[2], t[3], t[4]); // qty = entregado
     if (r && !r.ok) throw new Error(r.msg || 'acción no válida');
     return r;
   };

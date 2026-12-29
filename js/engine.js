@@ -2562,6 +2562,26 @@
   // Banca completa: cualquier dirección (oro→recurso, recurso→oro,
   // recurso→recurso). Antes la venta vivía en la UI sin registrarse en el
   // replayLog: la repetición se desincronizaba y daba errores inexistentes.
+  // SEMÁNTICA ÚNICA (29-12-2026, pedido de Ruben): qty es SIEMPRE la
+  // cantidad que se ENTREGA, en los tres sentidos. Se descuenta qty exacto
+  // y se acredita lo cotizado por bankTradeQuote (redondeo a la baja de lo
+  // recibido). Se registra [12, ci, give, get, qtyEntregada]; el [11]
+  // antiguo (qty = recibido en recurso→recurso) se reproduce con
+  // bankTradeLegacy para no romper repeticiones anteriores.
+  HF.bankTradeQuote = function (g, f, give, get, qty) {
+    qty = Math.floor(+qty || 0);
+    if (qty <= 0 || give === get) return null;
+    if (['gold', 'food', 'wood'].indexOf(give) < 0 || ['gold', 'food', 'wood'].indexOf(get) < 0) return null;
+    const qGive = give === 'gold' ? null : HF.bankQuote(g, f, give);
+    const qGet = get === 'gold' ? null : HF.bankQuote(g, f, get);
+    if (give !== 'gold' && !qGive) return null;
+    if (get !== 'gold' && !qGet) return null;
+    let getQty;
+    if (give === 'gold') getQty = Math.floor(qty / qGet.rate);
+    else if (get === 'gold') getQty = Math.floor(qty * qGive.rate);
+    else getQty = Math.floor(qty * qGive.rate / qGet.rate);
+    return { giveQty: qty, getQty: getQty, qGive: qGive, qGet: qGet };
+  };
   HF.bankTrade = function (g, ci, give, get, qty) {
     if (!g || g.over) return { ok: false, msg: 'Partida terminada' };
     const f = g.f[g.cur], c = g.cells[ci];
@@ -2570,42 +2590,47 @@
     qty = Math.floor(+qty || 0);
     if (qty <= 0) return { ok: false, msg: 'Cantidad no válida' };
     if (give === get) return { ok: false, msg: 'Recurso no válido' };
-    let r;
-    if (give === 'gold') {
-      r = HF.bankExchange(g, ci, get, qty); // ya registra [10,...]
-      return r;
-    }
+    const comp = HF.provOf ? HF.provOf(g, f, c) : (c.comp != null ? c.comp : 0);
+    const stock = f.stock && f.stock[comp];
+    if (!stock) return { ok: false, msg: 'La capital no tiene tesorería conectada' };
+    const q = HF.bankTradeQuote(g, f, give, get, qty);
+    if (!q) return { ok: false, msg: 'No produces ese recurso' };
+    if ((stock[give] || 0) < qty) return { ok: false, msg: 'No tienes suficiente recurso' };
+    if (q.getQty <= 0) return { ok: false, msg: 'Cantidad insuficiente para recibir 1 unidad' };
+    if (f.human && !g.noReplay) snap(g);
+    stock[give] -= qty;
+    stock[get] = (stock[get] || 0) + q.getQty;
+    syncTotals(f);
+    const RN = { gold: 'oro', food: 'comida', wood: 'madera' };
+    if (f.human) ev(g, ci, 'Banca: -' + qty + ' ' + RN[give] + ' → +' + q.getQty + ' ' + RN[get], 'good');
+    HF.updateFog(g);
+    if (g.replayLog && !g.noReplay) g.replayLog.push([12, ci, give, get, qty]);
+    return { ok: true, qty: qty, give: give, get: get, getQty: q.getQty, target: get };
+  };
+  // Semántica antigua solo para repeticiones [11] ya grabadas:
+  // recurso→oro qty=entregado; recurso→recurso qty=recibido.
+  HF.bankTradeLegacy = function (g, ci, give, get, qty) {
+    if (get === 'gold') return HF.bankTrade(g, ci, give, get, qty);
+    if (!g || g.over) return { ok: false, msg: 'Partida terminada' };
+    const f = g.f[g.cur], c = g.cells[ci];
+    if (!f || !f.alive || !c || c.o !== f.id || !c.cap || c.b !== B.CIUDAD) return { ok: false, msg: 'Solo en una ciudad capital' };
+    qty = Math.floor(+qty || 0);
     const comp = c.comp != null ? c.comp : 0;
     const stock = f.stock && f.stock[comp];
     if (!stock) return { ok: false, msg: 'La capital no tiene tesorería conectada' };
-    const qGive = HF.bankQuote(g, f, give);
-    if (!qGive) return { ok: false, msg: 'No produces ese recurso' };
-    if (get === 'gold') {
-      const oroObtenido = Math.floor(qty * qGive.rate);
-      if ((stock[give] || 0) < qty) return { ok: false, msg: 'No tienes suficiente recurso' };
-      if (f.human && !g.noReplay) snap(g);
-      stock[give] -= qty;
-      stock.gold = (stock.gold || 0) + oroObtenido;
-      syncTotals(f);
-      r = { ok: true, qty, target: 'gold', gold: oroObtenido, rate: qGive.rate };
-    } else {
-      const qGet = HF.bankQuote(g, f, get);
-      if (!qGet) return { ok: false, msg: 'No produces ese recurso' };
-      const oroNecesario = Math.ceil(Math.round(qGet.rate * qty * 1000) / 1000);
-      const giveNeeded = Math.ceil(oroNecesario / qGive.rate);
-      if ((stock[give] || 0) < giveNeeded) return { ok: false, msg: 'No tienes suficiente recurso' };
-      const oroObtenido = Math.floor(giveNeeded * qGive.rate);
-      if (oroObtenido < oroNecesario) return { ok: false, msg: 'No se obtiene suficiente oro para la compra' };
-      if (f.human && !g.noReplay) snap(g);
-      stock[give] -= giveNeeded;
-      stock.gold = (stock.gold || 0) + oroObtenido - oroNecesario;
-      stock[get] = (stock[get] || 0) + qty;
-      syncTotals(f);
-      r = { ok: true, qty, target: get, giveNeeded, rate: qGive.rate };
-    }
+    const qGive = HF.bankQuote(g, f, give), qGet = HF.bankQuote(g, f, get);
+    if (!qGive || !qGet) return { ok: false, msg: 'No produces ese recurso' };
+    const oroNecesario = Math.ceil(Math.round(qGet.rate * qty * 1000) / 1000);
+    const giveNeeded = Math.ceil(oroNecesario / qGive.rate);
+    if ((stock[give] || 0) < giveNeeded) return { ok: false, msg: 'No tienes suficiente recurso' };
+    const oroObtenido = Math.floor(giveNeeded * qGive.rate);
+    if (oroObtenido < oroNecesario) return { ok: false, msg: 'No se obtiene suficiente oro para la compra' };
+    stock[give] -= giveNeeded;
+    stock.gold = (stock.gold || 0) + oroObtenido - oroNecesario;
+    stock[get] = (stock[get] || 0) + qty;
+    syncTotals(f);
     HF.updateFog(g);
-    if (g.replayLog && !g.noReplay) g.replayLog.push([11, ci, give, get, qty]);
-    return r;
+    return { ok: true, qty: qty, target: get, giveNeeded: giveNeeded };
   };
 
   // ---------- niebla ----------

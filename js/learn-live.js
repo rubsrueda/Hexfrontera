@@ -83,6 +83,7 @@
   hook('recruit', 'recruit', a => ({ unit: a[1], cell: a[2], tier: a[4] || 1 }));
   hook('build', 'build', a => ({ building: a[1], cell: a[2] }));
   hook('bankExchange', 'bank', (a, r) => ({ target: a[2], qty: a[3], rate: r.rate || null, cost: r.cost || null }));
+  hook('bankTrade', 'bank', (a, r) => ({ give: a[2], get: a[3], qtyGiven: a[4], qtyGot: r.getQty != null ? r.getQty : null }));
   hook('loan', 'loan', () => ({}));
 
   const origCheckEnd = HF.checkEnd;

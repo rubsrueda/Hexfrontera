@@ -465,10 +465,14 @@
               </div>
             </div>
           </div>
-          <div class="small" style="margin-top:6px">Cantidad: <input id="bankQty" type="number" min="1" step="1" value="50" style="width:90px"></div>
+          <div style="display:flex;align-items:stretch;gap:8px;margin-top:6px">
+            <label class="small" style="display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0">Cantidad que entrego:
+              <input id="bankQty" type="number" min="1" step="1" value="50" inputmode="numeric" style="width:90px;flex:0 1 90px;min-width:64px">
+            </label>
+            <button id="bankOk" class="pri" style="flex:0 0 auto;min-width:104px;padding:10px 14px;font-weight:700" disabled>Cambiar</button>
+          </div>
           <div id="bankQuote" class="small" style="margin-top:6px"></div>
           <div id="bankHave" class="small">Tesorería de la capital: 💰${st.gold} · 🌾${st.food} · 🪵${st.wood}</div>
-          <button id="bankOk" class="pri" style="width:100%;margin-top:8px" disabled>Cambiar</button>
         </div>
         ${canLoan ? `<button id="bankLoan" class="loanbtn" style="width:100%">${costIcon('gold')} Solicitar empréstito</button>` : `<div class="dim small">Préstamo activo: ${f.loan.turns} turnos · ${f.loan.perTurn}/turno</div>`}
         <br><button id="bankClose" class="big" style="width:100%">Cerrar</button>`, m => {
@@ -492,49 +496,20 @@
             ok.disabled = true;
             return;
           }
+          // Cantidad ÚNICA: siempre lo que ENTREGA, en los tres sentidos.
           const qty = Math.max(1, Math.floor(+inp.value || 0));
-          const qGive = giveRes === 'gold' ? null : HF.bankQuote(g, f, giveRes);
-          const qGet = getRes === 'gold' ? null : HF.bankQuote(g, f, getRes);
-
-          // Caso 1: Oro → Recurso
-          if (giveRes === 'gold') {
-            if (!qGet) {
-              quote.innerHTML = `No produces ${RN[getRes]}: no se puede comprar.`;
-              ok.disabled = true;
-              return;
-            }
-            const exact = Math.round(qGet.rate * qty * 1000) / 1000, cost = Math.ceil(exact);
-            quote.innerHTML = `${qty} ${ICON[getRes]}${RN[getRes]} = ${fmt(exact)} oro (se cobran <b>${cost}</b>)`;
-            ok.disabled = (st.gold || 0) < cost;
-            return;
-          }
-
-          // Caso 2: Recurso → Oro
-          if (getRes === 'gold') {
-            if (!qGive) {
-              quote.innerHTML = `No produces ${RN[giveRes]}: no se puede entregar.`;
-              ok.disabled = true;
-              return;
-            }
-            const oroObtenido = Math.floor(qty * qGive.rate);
-            const giveHave = st[giveRes] || 0;
-            quote.innerHTML = `${qty} ${ICON[giveRes]}${RN[giveRes]} → ${oroObtenido} ${ICON.gold}${RN.gold}`;
-            ok.disabled = giveHave < qty;
-            return;
-          }
-
-          // Caso 3: Recurso → Recurso (vía oro)
-          if (!qGive || !qGet) {
-            quote.innerHTML = 'No se puede realizar este intercambio.';
+          const q = HF.bankTradeQuote ? HF.bankTradeQuote(g, f, giveRes, getRes, qty) : null;
+          if (!q) {
+            const falta = giveRes !== 'gold' && !HF.bankQuote(g, f, giveRes) ? giveRes : getRes;
+            quote.innerHTML = `No produces ${RN[falta]}: no se puede hacer este intercambio.`;
             ok.disabled = true;
             return;
           }
-          const exactGet = Math.round(qGet.rate * qty * 1000) / 1000;
-          const oroNecesario = Math.ceil(exactGet);
-          const giveNeeded = Math.ceil(oroNecesario / qGive.rate);
-          const giveHave = st[giveRes] || 0;
-          quote.innerHTML = `${giveNeeded} ${ICON[giveRes]}${RN[giveRes]} → ${qty} ${ICON[getRes]}${RN[getRes]}`;
-          ok.disabled = giveHave < giveNeeded;
+          const have = st[giveRes] || 0;
+          quote.innerHTML = `Entrego <b>${qty} ${ICON[giveRes]}${RN[giveRes]}</b> → recibo <b>${q.getQty} ${ICON[getRes]}${RN[getRes]}</b>` +
+            (have < qty ? ` <span class="neg">(solo tienes ${have})</span>` : '') +
+            (q.getQty <= 0 ? ' <span class="neg">(insuficiente para recibir 1)</span>' : '');
+          ok.disabled = have < qty || q.getQty <= 0;
         };
         m.querySelectorAll('.bank-give').forEach(b => {
           b.onclick = () => { giveRes = b.dataset.res; setSel('bank-give', giveRes, true); paint(); };
@@ -557,7 +532,7 @@
           // replayLog también la venta, antes invisible para la repetición.
           const r = HF.bankTrade(g, ci, giveRes, getRes, qty);
           if (!r.ok) { HF.sfx('error'); HF.toast(r.msg); return; }
-          HF.toast(`Banca: ${qty} ${ICON[getRes]}${RN[getRes]} listo`);
+          HF.toast(`Banca: -${qty} ${ICON[giveRes]}${RN[giveRes]} → +${r.getQty} ${ICON[getRes]}${RN[getRes]}`);
           HF.syncTotals(f);
           HF.sfx('good');
           HF.closeModal();
