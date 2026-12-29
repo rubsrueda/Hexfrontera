@@ -30,7 +30,7 @@ vm.createContext(sandbox);
 
 const JS = path.join(__dirname, '..', 'js');
 const FILES = ['util.js', 'config.js', 'data.js', 'names.js', 'mapgen.js',
-  'engine.js', 'diplomacy.js', 'diplomacy_ai.js', 'ai.js', 'progress.js',
+  'engine.js', 'inflation.js', 'diplomacy.js', 'diplomacy_ai.js', 'ai.js', 'progress.js',
   'ai-learning.js'];
 for (const f of FILES) vm.runInContext(fs.readFileSync(path.join(JS, f), 'utf8'), sandbox, { filename: f });
 

@@ -52,26 +52,41 @@ function rng(seed) { let s = seed >>> 0 || 1; return () => (s = (s * 1664525 + 1
 
 /* Rasgos de una acción legal: lo que la política aprende a valorar */
 const FEATURES = ['attackCity','attackUnit','expand','advance','garrison',
-  'recruit','buildTown','buildCity','fuse','retreat','endTurn'];
+  'recruit','buildTown','buildCity','fuse','retreat','endTurn',
+  // Economía (esencia del juego): banca, deuda, poda y escasez
+  'bankSellWood','bankSellFood','bankBuyWood','bankBuyFood','loan','chop',
+  // Contexto de fase
+  'earlyExpand','lateAttack','earlyEconomy'];
 function features(obs, a) {
   const f = Object.fromEntries(FEATURES.map(k => [k, 0]));
   if (a.type === 'endTurn') f.endTurn = 1;
   else if (a.type === 'recruit') f.recruit = 1;
   else if (a.type === 'build') f[a.buildingName === 'ciudad' ? 'buildCity' : 'buildTown'] = 1;
+  else if (a.type === 'bank') { f[a.target === 'wood' ? 'bankBuyWood' : 'bankBuyFood'] = 1; if (obs.turn <= 10) f.earlyEconomy = 1; }
+  else if (a.type === 'bankTrade') {
+    if (a.give === 'wood') f.bankSellWood = 1;
+    else if (a.give === 'food') f.bankSellFood = 1;
+    else if (a.get === 'wood') f.bankBuyWood = 1;
+    else if (a.get === 'food') f.bankBuyFood = 1;
+    if (obs.turn <= 10) f.earlyEconomy = 1;
+  }
+  else if (a.type === 'capitalLoan') { f.loan = 1; if (obs.turn <= 10) f.earlyEconomy = 1; }
   else if (a.type === 'unit') {
     const dest = obs.byI ? (obs.byI[a.to] || {}) : ((obs.cells || []).find(c => c.i === a.to) || {});
     if (a.kind === 'fuse') f.fuse = 1;
+    else if (a.kind === 'chop') { f.chop = 1; if (obs.turn <= 10) f.earlyEconomy = 1; }
     else if (a.kind === 'atk' || a.kind === 'fire' || a.kind === 'raid') {
       if (dest.building === 'ciudad' || dest.building === 'pueblo') f.attackCity = 1;
       else f.attackUnit = 1;
+      if (obs.turn > 15) f.lateAttack = 1;
     }
-    else if (dest.owner == null || dest.owner < 0) f.expand = 1;
+    else if (dest.owner == null || dest.owner < 0) { f.expand = 1; if (obs.turn <= 10) f.earlyExpand = 1; }
     else if (dest.owner === obs.seat && (dest.building === 'ciudad' || dest.building === 'pueblo')) f.garrison = 1;
     else f.advance = 1;
   }
   return f;
 }
-const score = (w, f) => FEATURES.reduce((s, k) => s + w[k] * f[k], 0);
+const score = (w, f) => FEATURES.reduce((s, k) => s + (w[k]||0) * (f[k]||0), 0);
 
 function playTurn(g, seat, w, record) {
   // Enumerar una vez y aplicar en orden de puntuación, re-enumerando pocas
@@ -79,16 +94,30 @@ function playTurn(g, seat, w, record) {
   for (let round = 0; round < 6 && !g.over && g.cur === seat; round++) {
     const byI = {}; for (const c of g.cells) if (c) byI[c.i] = { i: c.i, owner: c.o,
       building: [null,'arbol','camino','campamento','pueblo','ciudad','bastion'][c.b] || null };
-    const obs = { seat, byI };
-    const scored = HF.legalActions(g, seat)
-      .filter(a => !a.willFail && a.type !== 'treatyPropose' && a.type !== 'loanRequest' && a.type !== 'bank')
+    const obs = { seat, byI, turn: g.turn };
+    const legal = HF.legalActions(g, seat);
+    // Acciones de banca en ambas direcciones (legalActions solo enumera compra):
+    const cap = g.cells.find(c => c && c.o === seat && c.cap && c.b === HF.B.CIUDAD);
+    if (cap && HF.bankTrade) {
+      const f0 = g.f[seat];
+      for (const give of ['wood','food']) {
+        const q = HF.bankQuote && HF.bankQuote(g, f0, give);
+        // Vender solo si el ratio es favorable (escasez) y hay stock
+        if (q && q.rate >= 3 && (f0[give] || 0) >= 10)
+          legal.push({ type: 'bankTrade', cell: cap.i, give, get: 'gold', qty: 10 });
+      }
+    }
+    const scored = legal
+      .filter(a => !a.willFail && a.type !== 'treatyPropose' && a.type !== 'loanRequest')
       .map(a => ({ a, f: features(obs, a) }))
       .map(x => ({ ...x, sc: score(w, x.f) }))
       .sort((x, y) => y.sc - x.sc);
     let applied = 0;
     for (const { a, f, sc } of scored) {
       if (a.type === 'endTurn' || sc <= 0 || applied >= 25) break;
-      const r = HF.applyAction(g, a);
+      const r = a.type === 'bankTrade' ? HF.bankTrade(g, a.cell, a.give, a.get, a.qty)
+              : a.type === 'bank' ? HF.bankTrade(g, a.cell, 'gold', a.target, a.qty)
+              : HF.applyAction(g, a);
       if (r && r.ok) { applied++; if (record) record.push(f); }
       if (g.over) break;
     }
@@ -113,8 +142,18 @@ function hashState(g) {
   }
   return (h >>> 0).toString(16);
 }
+function positionScore(g, seat) {
+  const f = g.f[seat] || {}; let terr=0,cities=0,towns=0,units=0;
+  for (const c of g.cells) { if (!c) continue;
+    if (c.u && c.u.owner===seat) units++;
+    if (c.o!==seat) continue; terr++;
+    if (c.b===HF.B.CIUDAD) cities++; else if (c.b===HF.B.PUEBLO) towns++; }
+  const inc = (HF.income && HF.income(g,f,null)) || {};
+  return terr*2 + cities*25 + towns*10 + units*3 +
+    ((f.gold||0)+(f.food||0)+(f.wood||0))/50 + ((inc.gold||0)+(inc.food||0))/10;
+}
 /* Partida: aprendiz (pesos w) en seat contra IA interna o contra pesos rivales */
-function play(seed, w, seat, rivalW, record) {
+function play(seed, w, seat, rivalW, record, recordRival) {
   const g = newGame(seed);
   HF.startTurn(g, g.f[0]);
   let guard = 0;
@@ -123,7 +162,7 @@ function play(seed, w, seat, rivalW, record) {
       if (!g.f[s].alive) continue;
       g.cur = s;
       if (s === seat) playTurn(g, s, w, record);
-      else if (rivalW) playTurn(g, s, rivalW, null);
+      else if (rivalW) playTurn(g, s, rivalW, recordRival || null);
       else HF.aiPlay(g, s);
       HF.checkEnd(g);
     }
@@ -132,7 +171,8 @@ function play(seed, w, seat, rivalW, record) {
   let winner = g.over && g.over.winner != null ? g.over.winner : -1;
   if (winner === -1 && g.over && !g.f[0].alive && g.f[1].alive) winner = 1;
   if (winner === -1 && g.over && !g.f[1].alive && g.f[0].alive) winner = 0;
-  return { winner, hash: hashState(g), turns: g.turn };
+  const pos = [0,1].map(positionScore.bind(null, g));
+  return { winner, hash: hashState(g), turns: g.turn, pos };
 }
 
 /* 1. Puerta de determinismo */
@@ -147,7 +187,9 @@ console.log('[train] determinismo OK', d1.hash);
 function champion0() {
   return { attackCity: 100, attackUnit: 60, expand: 30, advance: 20,
     garrison: 50, recruit: 25, buildTown: 35, buildCity: 45, fuse: 5,
-    retreat: -10, endTurn: 0 };
+    retreat: -10, endTurn: 0, bankSellWood: 40, bankSellFood: 30,
+    bankBuyWood: 20, bankBuyFood: 15, loan: 25, chop: 35,
+    earlyExpand: 20, lateAttack: 20, earlyEconomy: 15 };
 }
 function evaluate(w, rivalW, games, seed0) {
   let wins = 0, draws = 0, losses = 0;
@@ -170,17 +212,32 @@ for (let gen = 1; gen <= GENERATIONS; gen++) {
   // aprendiz gana, reforzar sus rasgos; si pierde, reforzar lo contrario
   // de lo que hizo (aprender del contrincante que ganó).
   const candidate = { ...champion };
-  for (let i = 0; i < 10; i++) {
-    const seat = i % 2, record = [];
-    const r = play(SEED0 + gen * 100 + i, champion, seat, null, record);
-    const sign = r.winner === seat ? 1 : r.winner === -1 ? 0 : -1;
-    if (!sign) continue;
-    const avg = Object.fromEntries(FEATURES.map(k => [k, 0]));
-    for (const f of record) for (const k of FEATURES) avg[k] += f[k] / Math.max(1, record.length);
-    for (const k of FEATURES) candidate[k] += sign * avg[k] * 2;
+  // Aprendiz contra aprendiz (mutante), registrando AMBOS: gane quien gane,
+  // sus acciones se refuerzan. Empate: refuerza proporcional al que va
+  // por delante en posición (territorio/ciudades/economía).
+  for (let i = 0; i < opt('train', 10); i++) {
+    const seat = i % 2, recA = [], recB = [];
+    const rival = { ...champion };
+    for (const k of FEATURES) rival[k] = (rival[k]||0) + (rand() - 0.5) * 10;
+    const r = play(SEED0 + gen * 100 + i, champion, seat, rival, recA, recB);
+    let wA, wB;
+    if (r.winner === seat) { wA = 1; wB = -1; }
+    else if (r.winner === 1 - seat) { wA = -1; wB = 1; }
+    else {
+      const diff = (r.pos[seat] - r.pos[1 - seat]);
+      const scale = Math.max(-1, Math.min(1, diff / 100));
+      wA = scale; wB = -scale;
+    }
+    const apply = (rec, sign) => {
+      if (!sign || !rec.length) return;
+      const avg = Object.fromEntries(FEATURES.map(k => [k, 0]));
+      for (const f of rec) for (const k of FEATURES) avg[k] += (f[k]||0) / rec.length;
+      for (const k of FEATURES) candidate[k] = (candidate[k]||0) + sign * avg[k] * 2;
+    };
+    apply(recA, wA); apply(recB, wB);
   }
   // Mutación pequeña para explorar patrones nuevos
-  for (const k of FEATURES) candidate[k] += (rand() - 0.5) * 4;
+  for (const k of FEATURES) candidate[k] = (candidate[k]||0) + (rand() - 0.5) * 4;
   // Puerta: candidato contra campeón, asientos intercambiados
   const gate = evaluate(candidate, champion, GATE_GAMES, SEED0 + 50000 + gen * 1000);
   const pass = gate.points > GATE_GAMES / 2;
@@ -189,7 +246,7 @@ for (let gen = 1; gen <= GENERATIONS; gen++) {
   if (pass) {
     champion = candidate;
     fs.writeFileSync(weightsPath, JSON.stringify(
-      { model: 'policy-weights-v1', generation: gen, gate, weights: champion }, null, 2));
+      { model: 'policy-weights-v2', generation: gen, gate, weights: champion }, null, 2));
   }
 }
 console.log('[train] campeón final:', JSON.stringify(champion));

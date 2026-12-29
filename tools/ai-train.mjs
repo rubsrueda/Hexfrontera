@@ -59,7 +59,7 @@ sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 
 const FILES = [
-  'util.js', 'config.js', 'data.js', 'names.js', 'mapgen.js', 'engine.js',
+  'util.js', 'config.js', 'data.js', 'names.js', 'mapgen.js', 'engine.js', 'inflation.js',
   'diplomacy.js', 'diplomacy_ai.js', 'replay.js', 'progress.js', 'ai-learning.js'
 ];
 for (const f of FILES) {

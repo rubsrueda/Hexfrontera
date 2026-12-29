@@ -1,0 +1,32 @@
+{
+  "model": "policy-weights-v2",
+  "generation": 4,
+  "gate": {
+    "wins": 1,
+    "draws": 11,
+    "losses": 0,
+    "points": 6.5
+  },
+  "weights": {
+    "attackCity": 97.78942013127947,
+    "attackUnit": 67.02836977618513,
+    "expand": 28.32485398767437,
+    "advance": 36.71985925604747,
+    "garrison": 50.49634852045867,
+    "recruit": 28.522085596464503,
+    "buildTown": 34.31957982201895,
+    "buildCity": 45.517281225718605,
+    "fuse": 3.555461289905626,
+    "retreat": -13.474759792909026,
+    "endTurn": 1.121339451521635,
+    "bankSellWood": 36.73723754631241,
+    "bankSellFood": 29.82590666968341,
+    "bankBuyWood": 18.474505272372962,
+    "bankBuyFood": 15.532421287794609,
+    "loan": 23.878688724782073,
+    "chop": 35.64920051527306,
+    "earlyExpand": 20.85951704531908,
+    "lateAttack": 21.800629216235542,
+    "earlyEconomy": 14.719645126194232
+  }
+}

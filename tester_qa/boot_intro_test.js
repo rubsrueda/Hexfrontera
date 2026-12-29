@@ -35,7 +35,7 @@ function runScenario(opts) {
   global.setTimeout = setTimeout;
 
   const HF = {
-    telemetry: { install() { } },
+    telemetry: { install() { }, reportEvent() { } },
     store: { recover() { }, get: (k, d) => d, set() { } },
     settings: () => Object.assign({}, opts.settings),
     go: name => calls.go.push(name),
@@ -44,6 +44,7 @@ function runScenario(opts) {
     playReplayFromCode: () => calls.go.push('replay'),
     platform: { ready: null },
     sfx: () => { },
+    firstContact: () => false,
     LoreScreen: null
   };
   if (opts.hasLore) {

@@ -9,7 +9,7 @@ const HF = {};
 const sandbox = { console, HF, window: null };
 sandbox.window = sandbox;
 vm.createContext(sandbox);
-for (const f of ['util.js', 'config.js', 'data.js', 'engine.js'])
+for (const f of ['util.js', 'config.js', 'data.js', 'engine.js', 'inflation.js'])
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), sandbox);
 // El tablero no existe en la prueba: se neutralizan los ganchos de presentación.
 HF.updateFog = () => {};

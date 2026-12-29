@@ -17,7 +17,7 @@ const sandbox = {
 };
 sandbox.window = sandbox;
 vm.createContext(sandbox);
-for (const f of ['util.js', 'config.js', 'data.js', 'i18n.js', 'engine.js']) {
+for (const f of ['util.js', 'config.js', 'data.js', 'i18n.js', 'engine.js', 'inflation.js']) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), sandbox);
 }
 const HF = sandbox.HF;

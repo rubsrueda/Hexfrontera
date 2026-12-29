@@ -57,7 +57,7 @@ function boot(opts) {
   };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
-  for (const f of ['util.js', 'config.js', 'data.js', 'names.js', 'i18n.js', 'links.js', 'mapgen.js', 'engine.js', 'cloud.js', 'progress.js', 'screens.js', 'editor.js', 'maps.js'])
+  for (const f of ['util.js', 'config.js', 'data.js', 'names.js', 'i18n.js', 'links.js', 'mapgen.js', 'engine.js', 'inflation.js', 'cloud.js', 'progress.js', 'screens.js', 'editor.js', 'maps.js'])
     vm.runInContext(fs.readFileSync(path.join(JS, f), 'utf8'), sandbox);
   // Base neutra por defecto: el test no debe depender de la URL publicada que
   // el jugador tenga configurada en config.js.

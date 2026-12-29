@@ -15,7 +15,7 @@ function create(search) {
   sandbox.window = sandbox;
   sandbox.HF = {};
   vm.createContext(sandbox);
-  for (const file of ['util.js', 'config.js', 'data.js', 'engine.js']) load(sandbox, file);
+  for (const file of ['util.js', 'config.js', 'data.js', 'engine.js', 'inflation.js']) load(sandbox, file);
   sandbox.HF.art = { onLoad() {}, preload() {} };
   load(sandbox, 'board.js');
   vm.runInContext(source, sandbox);

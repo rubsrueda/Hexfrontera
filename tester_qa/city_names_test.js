@@ -15,7 +15,7 @@ const HF = {};
 const sandbox = { console, HF, window: null };
 sandbox.window = sandbox;
 vm.createContext(sandbox);
-for (const f of ['util.js', 'config.js', 'data.js', 'mapgen.js', 'names.js', 'engine.js'])
+for (const f of ['util.js', 'config.js', 'data.js', 'mapgen.js', 'names.js', 'engine.js', 'inflation.js'])
   vm.runInContext(fs.readFileSync(path.join(JS, f), 'utf8'), sandbox);
 HF.updateFog = () => {};
 HF.checkEnd = () => {};

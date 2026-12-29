@@ -9,7 +9,7 @@ const vm = require('vm');
 const sandbox = { console, Date, Math, JSON, Promise, setTimeout, clearTimeout, setInterval, clearInterval, navigator: { onLine: false }, localStorage: null };
 sandbox.window = sandbox;
 vm.createContext(sandbox);
-for (const f of ['util.js', 'config.js', 'data.js', 'engine.js'])
+for (const f of ['util.js', 'config.js', 'data.js', 'engine.js', 'inflation.js'])
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), sandbox);
 const HF = sandbox.HF;
 HF.updateFog = () => { };

@@ -30,7 +30,7 @@ const sandbox = {
 };
 sandbox.window = sandbox;
 vm.createContext(sandbox);
-for (const f of ['util.js', 'config.js', 'data.js', 'i18n.js', 'names.js', 'mapgen.js', 'engine.js', 'art.js', 'board.js', 'game.js'])
+for (const f of ['util.js', 'config.js', 'data.js', 'i18n.js', 'names.js', 'mapgen.js', 'engine.js', 'inflation.js', 'art.js', 'board.js', 'game.js'])
   vm.runInContext(fs.readFileSync(path.join(JS, f), 'utf8'), sandbox);
 
 const T = HF.T, B = HF.B;
