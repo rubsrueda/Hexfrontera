@@ -2479,7 +2479,7 @@
     //    escaso acerca el reclutamiento y consolida la frontera.
     // Fase B: si ritmo urbano/territorial va retrasado y economía sana, priorizar
     // fundar asentamiento útil (trigo -> madera/oro) antes que reclutamiento extra.
-    if ((g.turn >= 4 && (ctx.frontierActive || settleFocus) && !ctx.threatened && !navyNeed) || (settleFocus && !ctx.threatened && !navyNeed && g.turn >= 3)) {
+    if ((g.turn >= 7 && (ctx.frontierActive || settleFocus) && !ctx.threatened && !navyNeed) || (settleFocus && !ctx.threatened && !navyNeed && g.turn >= 5)) {
       const p = bestCandidate(g, me, ctx, B.PUEBLO, ci => {
         const c = g.cells[ci];
         if (isSettle(c.b)) return -100;
@@ -2506,8 +2506,8 @@
       // bajar el umbral de puntuación requerido.
       const buildBias = HF.aiLearn ? HF.aiLearn.getBuildBias(g, f, 'PUEBLO') : 1.0;
       const threshold = settleFocus ? (buildBias > 1.0 ? 8 : 10) : (buildBias > 1.0 ? 10 : 12);
-      const reserveOk = (f.food || 0) >= 20 && (f.gold || 0) >= 18 && (f.wood || 0) >= 20;
-      if (p && p.score >= threshold && wood >= 18 && food >= 18 && gold >= 14 && (!settleFocus || reserveOk || net.netFood > 1)) {
+      const reserveOk = (f.food || 0) >= 32 && (f.gold || 0) >= 28 && (f.wood || 0) >= 30;
+      if (p && p.score >= threshold && wood >= 25 && food >= 25 && gold >= 20 && (!settleFocus || reserveOk || net.netFood > 1)) {
         // Marca asentamiento fundado para telemetría, pero no debe frenar
         // expansión en opening cuando la economía es sana (regla calibración).
         if (tryBuild(B.PUEBLO, p.ci) && settleFocus) ctx._phaseBSettled = true;
