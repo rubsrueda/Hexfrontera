@@ -375,6 +375,27 @@
       "nombre_legible": "Unidad veterana puede evolucionar",
       "descripcion": "Unidad propia alcanzó el umbral de ascenso",
       "activa": true
+    },
+    {
+      "id": 41,
+      "codigo": "escasez_madera_sin_produccion",
+      "nombre_legible": "Escasez de madera",
+      "descripcion": "Ingreso de madera 0 con ingreso de oro positivo y casilla de madera ajena alcanzable",
+      "activa": true
+    },
+    {
+      "id": 42,
+      "codigo": "banca_madera_ratio_favorable",
+      "nombre_legible": "Banca paga caro la madera",
+      "descripcion": "Ratio de banca >=3 oro por madera, stock de madera y capital donde vender",
+      "activa": true
+    },
+    {
+      "id": 43,
+      "codigo": "oro_bajo_emprestito_disponible",
+      "nombre_legible": "Oro bajo, empréstito disponible",
+      "descripcion": "Oro en stock bajo el importe del empréstito, sin deuda activa y con capital",
+      "activa": true
     }
   ],
   "flujos": [
@@ -2437,6 +2458,132 @@
           "parametros": {
             "texto_key": "tutorial.flw99",
             "casilla_id": -1
+          }
+        }
+      ]
+    },
+    {
+      "codigo_flujo": "FLW-47",
+      "dominio": "banca",
+      "prioridad": 0,
+      "solo_ui": true,
+      "mensaje_jugador": "Crisis: produces 💰+{ingreso_oro} y 🪵+0, la banca ni cotiza tu madera. Lo escaso se vende caro: toma la casilla 🪵 marcada.",
+      "mensaje_key": "tutorial.flw47",
+      "activa": true,
+      "condiciones": [
+        {
+          "condicion_id": "escasez_madera_sin_produccion",
+          "esperado": true
+        }
+      ],
+      "acciones": [
+        {
+          "orden": 1,
+          "accion_id": "ocultar_burbuja",
+          "parametros": {}
+        },
+        {
+          "orden": 2,
+          "accion_id": "limpiar_resaltados",
+          "parametros": {}
+        },
+        {
+          "orden": 3,
+          "accion_id": "resaltar_casilla",
+          "parametros": {
+            "casilla_ids": "AUTO_MADERA"
+          }
+        },
+        {
+          "orden": 4,
+          "accion_id": "crear_burbuja",
+          "parametros": {
+            "texto_key": "tutorial.flw47",
+            "casilla_id": "AUTO_MADERA"
+          }
+        }
+      ]
+    },
+    {
+      "codigo_flujo": "FLW-48",
+      "dominio": "banca",
+      "prioridad": 0,
+      "solo_ui": true,
+      "mensaje_jugador": "La madera escasa se vende cara: 1🪵→{ratio_madera}💰. Toca tu capital → 🏦 Banca y vende {vende_madera}🪵 por {recibe_oro}💰.",
+      "mensaje_key": "tutorial.flw48",
+      "activa": true,
+      "condiciones": [
+        {
+          "condicion_id": "banca_madera_ratio_favorable",
+          "esperado": true
+        }
+      ],
+      "acciones": [
+        {
+          "orden": 1,
+          "accion_id": "ocultar_burbuja",
+          "parametros": {}
+        },
+        {
+          "orden": 2,
+          "accion_id": "limpiar_resaltados",
+          "parametros": {}
+        },
+        {
+          "orden": 3,
+          "accion_id": "resaltar_casilla",
+          "parametros": {
+            "casilla_ids": "AUTO_CAPITAL"
+          }
+        },
+        {
+          "orden": 4,
+          "accion_id": "crear_burbuja",
+          "parametros": {
+            "texto_key": "tutorial.flw48",
+            "casilla_id": "AUTO_CAPITAL"
+          }
+        }
+      ]
+    },
+    {
+      "codigo_flujo": "FLW-49",
+      "dominio": "banca",
+      "prioridad": 26,
+      "solo_ui": true,
+      "mensaje_jugador": "Oro bajo ({oro_stock}💰). En la banca de tu capital, el empréstito da +{prestamo_importe}💰 ahora y cuesta {prestamo_coste_turno}/turno durante {prestamo_turnos} turnos: deuda para crecer, no dinero gratis.",
+      "mensaje_key": "tutorial.flw49",
+      "activa": true,
+      "condiciones": [
+        {
+          "condicion_id": "oro_bajo_emprestito_disponible",
+          "esperado": true
+        }
+      ],
+      "acciones": [
+        {
+          "orden": 1,
+          "accion_id": "ocultar_burbuja",
+          "parametros": {}
+        },
+        {
+          "orden": 2,
+          "accion_id": "limpiar_resaltados",
+          "parametros": {}
+        },
+        {
+          "orden": 3,
+          "accion_id": "resaltar_casilla",
+          "parametros": {
+            "casilla_ids": "AUTO_CAPITAL"
+          }
+        },
+        {
+          "orden": 4,
+          "accion_id": "crear_burbuja",
+          "parametros": {
+            "texto_key": "tutorial.flw49",
+            "casilla_id": "AUTO_CAPITAL"
           }
         }
       ]

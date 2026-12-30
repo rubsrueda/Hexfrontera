@@ -270,85 +270,20 @@
           showEnd(result);
         }
       }
-      crisisRender();
     }
-    // ---------- Fase 2: tutorial-crisis (primera partida, turnos 1-3) ----------
-    // Economía siempre visible (HUD: reservas + ingresos + ratio de banca de
-    // madera) y panel corto que guía: escasez -> tomar madera -> venderla en
-    // la banca de la capital -> deuda. Saltable; no toca reglas ni ratios.
+    // ---------- Chip de economía (HUD) ----------
+    // Ratio de banca de la madera siempre visible: la escasez se ve de un
+    // vistazo. Los avisos de crisis viven en el sistema de flujos dinámico
+    // del tutorial (FLW-47/48/49), no en un panel paralelo.
     const crisisEn = () => HF.lang && HF.lang() === 'en';
     function crisisChip() {
-      if (!HF.tutorialCrisis) return '';
-      const cr = HF.tutorialCrisis(g, P);
-      if (!cr.active) return '';
+      const f = g.f[P];
+      if (!f || !HF.bankQuote) return '';
+      const q = HF.bankQuote(g, f, 'wood');
       const en = crisisEn();
-      return cr.woodRate
-        ? `<span title="${en ? 'Bank: scarce wood sells dear' : 'Banca: la madera escasa se vende cara'}">🏦🪵1→${Math.round(cr.woodRate * 10) / 10}💰</span>`
+      return q
+        ? `<span title="${en ? 'Bank: scarce wood sells dear' : 'Banca: la madera escasa se vende cara'}">🏦🪵1→${Math.round(q.rate * 10) / 10}💰</span>`
         : `<span title="${en ? 'No wood income: the bank does not quote wood yet' : 'Sin ingreso de madera: la banca aún no la cotiza'}">🏦🪵—</span>`;
-    }
-    function crisisRender() {
-      const wrap = q('.boardwrap');
-      if (!wrap || !HF.tutorialCrisis) return;
-      let panel = wrap.querySelector('#hfCrisis');
-      const cr = HF.tutorialCrisis(g, P);
-      if (!cr.active || st.crisisDismissed) { if (panel) panel.remove(); return; }
-      const en = crisisEn();
-      const inc = cr.income, sk = cr.stock;
-      const eco = `💰${sk.gold} (+${inc.gold}) · 🌾${sk.food} (+${inc.food}) · 🪵${sk.wood} (+${inc.wood})` +
-        (cr.woodRate ? ` · 🏦 1🪵→${Math.round(cr.woodRate * 10) / 10}💰` : (en ? ' · 🏦 wood not quoted yet' : ' · 🏦 madera sin cotizar'));
-      let title, body, target = -1;
-      if (cr.step === 'capture-wood') {
-        title = en ? 'Crisis: wood is scarce' : 'Crisis: falta madera';
-        body = en
-          ? `You produce 💰+${inc.gold} and 🌾+${inc.food}, but 🪵+0: the bank does not even quote wood. What is scarce sells dear — take the marked 🪵 hex with your unit.`
-          : `Produces 💰+${inc.gold} y 🌾+${inc.food}, pero 🪵+0: la banca ni cotiza la madera. Lo escaso se vende caro: toma la casilla 🪵 marcada con tu unidad.`;
-        target = cr.woodCellIdx;
-      } else if (cr.step === 'sell-wood') {
-        title = en ? 'Now sell the scarce wood' : 'Ahora vende la madera escasa';
-        body = en
-          ? `Wood income is only 🪵+${inc.wood} against 💰+${inc.gold}, so the bank pays dear: 10🪵 → ${cr.sell10Gold}💰 (or ${cr.sell10Food}🌾). Tap your capital → 🏦 Bank → give 10 wood, get gold.`
-          : `Solo ingresas 🪵+${inc.wood} frente a 💰+${inc.gold}: la banca paga caro, 10🪵 → ${cr.sell10Gold}💰 (o ${cr.sell10Food}🌾). Toca tu capital → 🏦 Banca → entrega 10 de madera y recibe oro.`;
-        target = cr.capitalIdx;
-      } else {
-        const sale = cr.lastSale || {};
-        title = en ? 'That is Federati' : 'Eso es Federati';
-        body = (en
-          ? `You sold ${sale.qty}🪵 for ${sale.getQty}${sale.get === 'food' ? '🌾' : '💰'}: scarcity paid. It looks like a combat game; it is resources and debt. `
-          : `Vendiste ${sale.qty}🪵 por ${sale.getQty}${sale.get === 'food' ? '🌾' : '💰'}: la escasez pagó. Parece de combate; es de recursos y deuda. `) +
-          (cr.hasLoan
-            ? (en ? 'Your loan is running: grow faster than its cost.' : 'Tu empréstito corre: crece más rápido que su coste.')
-            : (en
-              ? `Short of gold? In the capital bank, a loan gives +${cr.loanTerms.amount}💰 now and costs ${cr.loanTerms.perTurn}/turn for ${cr.loanTerms.turns} turns — debt to grow, not free money.`
-              : `¿Falta oro? En la banca de la capital, el empréstito da +${cr.loanTerms.amount}💰 ahora y cuesta ${cr.loanTerms.perTurn}/turno durante ${cr.loanTerms.turns} turnos: deuda para crecer, no dinero gratis.`));
-        target = cr.capitalIdx;
-      }
-      if (!panel) {
-        panel = document.createElement('div');
-        panel.id = 'hfCrisis';
-        panel.style.cssText = 'position:absolute;left:8px;top:8px;z-index:5;max-width:min(340px,calc(100% - 64px));background:rgba(13,23,48,.92);border:1px solid rgba(245,185,66,.55);border-radius:14px;padding:9px 11px;color:#F4EFEA;font-size:13px;line-height:1.35;box-shadow:0 8px 24px rgba(10,15,29,.35)';
-        wrap.appendChild(panel);
-      }
-      panel.innerHTML = `<b>🏦 ${title}</b> <span style="opacity:.65">(${cr.turn}/3)</span>` +
-        `<div style="margin:3px 0;font-size:12px;opacity:.9">${eco}</div><div>${body}</div>` +
-        `<div style="display:flex;gap:6px;margin-top:7px">` +
-        `<button id="crisisHide" style="flex:1;padding:5px">${en ? 'Continue without guide' : 'Seguir sin guía'}</button>` +
-        `<button id="crisisSkip" style="flex:1;padding:5px">${en ? 'Skip tutorial' : 'Saltar tutorial'}</button></div>`;
-      panel.querySelector('#crisisHide').onclick = () => { st.crisisDismissed = true; panel.remove(); };
-      panel.querySelector('#crisisSkip').onclick = () => {
-        const s2 = HF.settings ? HF.settings() : {}; s2.showIntroCrawl = false;
-        if (HF.store) { HF.store.set('settings', s2); HF.store.del('session_first_contact'); }
-        if (HF.telemetry) HF.telemetry.reportEvent('cerro_o_salto_intro');
-        panel.remove(); HF.go('hub');
-      };
-      // Resalte del objetivo + burbuja al cambiar de paso (sistema nativo).
-      if (target >= 0 && board.over) {
-        board.over.set(target, { fill: 'rgba(245,185,66,.45)', stroke: '#F5B942', label: cr.step === 'capture-wood' ? '🪵' : '🏦' });
-        board.draw();
-      }
-      if (st.crisisStepShown !== cr.step && target >= 0 && HF.bubbleAt) {
-        st.crisisStepShown = cr.step;
-        HF.bubbleAt(g, target, title, 'tutorial', 999);
-      }
     }
     function clearSel() { st.sel = -1; st.opts = new Map();
       if (HF.tutorialEvaluator && HF.tutorialEvaluator.setSelectedCell) HF.tutorialEvaluator.setSelectedCell(-1);
@@ -561,9 +496,11 @@
         ${canLoan ? `<button id="bankLoan" class="loanbtn" style="width:100%">${costIcon('gold')} Solicitar empréstito</button>` : `<div class="dim small">Préstamo activo: ${f.loan.turns} turnos · ${f.loan.perTurn}/turno</div>`}
         <br><button id="bankClose" class="big" style="width:100%">Cerrar</button>`, m => {
         let giveRes = null, getRes = null;
-        // Tutorial-crisis: la venta guiada viene preseleccionada (10🪵 → oro);
-        // el jugador puede cambiarla, solo se le ahorra buscar los botones.
-        const crSell = HF.tutorialCrisis && HF.tutorialCrisis(g, P).step === 'sell-wood';
+        // Si la banca paga caro la madera escasa (ratio >=3, flujo FLW-48),
+        // la venta viene preseleccionada (10🪵 → oro); el jugador puede
+        // cambiarla, solo se le ahorra buscar los botones.
+        const woodQ = HF.bankQuote && HF.bankQuote(g, f, 'wood');
+        const crSell = !!(woodQ && woodQ.rate >= 3 && st.wood >= 1);
         const inp = m.querySelector('#bankQty');
         const quote = m.querySelector('#bankQuote');
         const ok = m.querySelector('#bankOk');

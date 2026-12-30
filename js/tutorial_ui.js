@@ -290,6 +290,11 @@
                 texto = payload.texto_key;
             }
         }
+        // Interpolación de cifras reales del payload: {clave} -> valor.
+        if (texto && flowPayload) {
+            texto = String(texto).replace(/\{(\w+)\}/g, (m0, k) =>
+                flowPayload[k] !== undefined ? String(flowPayload[k]) : m0);
+        }
         console.log('[tutorial:UI] crear_burbuja: texto resolved =', texto);
         if (!texto) { console.log('[tutorial:UI] crear_burbuja: no texto'); return; }
         

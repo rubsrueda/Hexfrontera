@@ -2679,7 +2679,7 @@
     return { ok: true, qty: qty, target: get, giveNeeded: giveNeeded };
   };
 
-  // ---------- Fase 2: tutorial-crisis + resumen económico ----------
+  // ---------- Resumen económico de fin de partida ----------
   // La tesis del juego: parece de combate y es de recursos/deuda. La banca
   // paga por escasez (precio = producción de oro / producción del recurso
   // × fee): lo que apenas produces vale mucho. Estas funciones son puras
@@ -2726,47 +2726,6 @@
       rival: rival
     };
   };
-  // Estado de la crisis de los 3 primeros turnos de la primera partida.
-  // Paso 1: sin producción de madera la banca ni cotiza madera -> tomar una
-  // casilla de madera. Paso 2: con madera escasa (poca producción frente al
-  // oro) venderla en la capital paga mucho. Paso 3: hecho; queda la deuda.
-  HF.tutorialCrisis = function (g, seat) {
-    seat = seat == null ? (g.mySeat || 0) : seat;
-    if (!g || !g._tutorial || g.over || g.turn > 3 || !g.f[seat]) return { active: false };
-    const f = g.f[seat];
-    const inc = HF.income(g, f, null);
-    const stock = HF.stockFor(g, f, null);
-    const cap = g.cells.find(c => c && c.cap && c.o === seat && c.b === B.CIUDAD) || null;
-    const quote = HF.bankQuote(g, f, 'wood');
-    const sell10Gold = quote ? HF.bankTradeQuote(g, f, 'wood', 'gold', 10) : null;
-    const sell10Food = quote ? HF.bankTradeQuote(g, f, 'wood', 'food', 10) : null;
-    const soldWood = HF.bankOpsOf(g, seat).filter(o => o.kind === 'bank' && o.give === 'wood');
-    // Casilla de madera objetivo: alcanzable por alguna unidad propia si la
-    // hay; si no, la más cercana a la capital.
-    let woodCell = -1, woodDist = 1e9;
-    const reach = new Set();
-    for (const c of g.cells) {
-      if (c && c.u && c.u.owner === seat && HF.options) {
-        try { for (const i of HF.options(g, c.i).keys()) reach.add(i); } catch (e) { }
-      }
-    }
-    for (const c of g.cells) {
-      if (!c || c.res !== HF.RES.MADERA || c.o === seat) continue;
-      const d = (reach.has(c.i) ? 0 : 100) + (cap ? HF.hexDist(cap, c) : 0);
-      if (d < woodDist) { woodDist = d; woodCell = c.i; }
-    }
-    const step = soldWood.length ? 'done' : (inc.wood > 0 ? 'sell-wood' : 'capture-wood');
-    return {
-      active: true, step: step, turn: g.turn, income: inc, stock: stock,
-      capitalIdx: cap ? cap.i : -1, woodCellIdx: woodCell,
-      woodRate: quote ? quote.rate : null,
-      sell10Gold: sell10Gold ? sell10Gold.getQty : null,
-      sell10Food: sell10Food ? sell10Food.getQty : null,
-      lastSale: soldWood.length ? soldWood[soldWood.length - 1] : null,
-      loanTerms: HF.CFG.loan, hasLoan: !!(f.loan && f.loan.turns > 0)
-    };
-  };
-
   // ---------- niebla ----------
   HF.updateFog = function (g, seat) {
     console.log('updateFog - fog:', g.fog, 'fogMap:', g.fogMap ? 'exists' : 'null', 'cells:', g.cells ? g.cells.length : 0);

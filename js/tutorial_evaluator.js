@@ -725,6 +725,80 @@
     };
 
     // ============================================
+    // BANCA / DEUDA (crisis económica como flujos dinámicos)
+    // La tesis: lo escaso se vende caro; la deuda financia el crecimiento.
+    // ============================================
+    function seatOf(g) { return g.mySeat != null ? g.mySeat : 0; }
+    function capitalIdx(g, seat) {
+        for (let i = 0; i < g.cells.length; i++) {
+            const c = g.cells[i];
+            if (c && c.cap && c.o === seat && c.b === B.CIUDAD) return i;
+        }
+        return -1;
+    }
+
+    // 38. escasez_madera_sin_produccion: ingreso de madera 0 con oro positivo
+    // y una casilla de madera ajena alcanzable/cercana que tomar.
+    CONDITIONS.escasez_madera_sin_produccion = (g) => {
+        const seat = seatOf(g), f = getPlayerFaction(g);
+        if (!f || g.over) return { ok: false };
+        const inc = HF.income ? HF.income(g, f, null) : null;
+        if (!inc || inc.wood > 0 || inc.gold <= 0) return { ok: false };
+        const cap = capitalIdx(g, seat);
+        const reach = new Set();
+        for (const c of g.cells) {
+            if (c && c.u && c.u.owner === seat && HF.options) {
+                try { for (const i of HF.options(g, c.i).keys()) reach.add(i); } catch (e) {}
+            }
+        }
+        let best = -1, bestD = 1e9;
+        for (const c of g.cells) {
+            if (!c || c.res !== RES.MADERA || c.o === seat) continue;
+            const d = (reach.has(c.i) ? 0 : 100) + (cap >= 0 ? hexDist(g, cap, c.i) : 0);
+            if (d < bestD) { bestD = d; best = c.i; }
+        }
+        if (best < 0) return { ok: false };
+        return { ok: true, payload: { casilla_madera_id: best, ingreso_oro: inc.gold,
+            ingreso_comida: inc.food, ingreso_madera: 0, capital_id: cap } };
+    };
+
+    // 39. banca_madera_ratio_favorable: la banca paga >=3 oro por madera
+    // (escasez) y hay madera en stock para vender en la capital.
+    CONDITIONS.banca_madera_ratio_favorable = (g) => {
+        const seat = seatOf(g), f = getPlayerFaction(g);
+        if (!f || g.over || !HF.bankQuote) return { ok: false };
+        const cap = capitalIdx(g, seat);
+        if (cap < 0) return { ok: false };
+        const q = HF.bankQuote(g, f, 'wood');
+        if (!q || q.rate < 3) return { ok: false };
+        const stock = HF.stockFor ? HF.stockFor(g, f, null) : { wood: f.wood || 0 };
+        const vende = Math.min(10, stock.wood || 0);
+        if (vende < 1) return { ok: false };
+        const quote = HF.bankTradeQuote ? HF.bankTradeQuote(g, f, 'wood', 'gold', vende) : null;
+        const recibe = quote ? quote.getQty : Math.floor(vende * q.rate);
+        if (recibe < 1) return { ok: false };
+        return { ok: true, payload: { capital_id: cap, ratio_madera: Math.round(q.rate * 10) / 10,
+            vende_madera: vende, recibe_oro: recibe,
+            ingreso_madera: q.inc.wood, ingreso_oro: q.inc.gold, stock_madera: stock.wood } };
+    };
+
+    // 40. oro_bajo_emprestito_disponible: oro en stock por debajo del importe
+    // del empréstito, sin deuda activa y con capital donde pedirlo.
+    CONDITIONS.oro_bajo_emprestito_disponible = (g) => {
+        const seat = seatOf(g), f = getPlayerFaction(g);
+        if (!f || g.over) return { ok: false };
+        if (f.loan && f.loan.turns > 0) return { ok: false };
+        const cap = capitalIdx(g, seat);
+        if (cap < 0) return { ok: false };
+        const terms = (CFG && CFG.loan) || { amount: 50, perTurn: 6, turns: 10 };
+        const stock = HF.stockFor ? HF.stockFor(g, f, null) : { gold: f.gold || 0 };
+        if ((stock.gold || 0) >= terms.amount) return { ok: false };
+        return { ok: true, payload: { capital_id: cap, oro_stock: stock.gold || 0,
+            prestamo_importe: terms.amount, prestamo_coste_turno: terms.perTurn,
+            prestamo_turnos: terms.turns, prestamo_total: terms.perTurn * terms.turns } };
+    };
+
+    // ============================================
     // EVALUADOR CON MEMOIZACIÓN
     // ============================================
     function evalCondition(condId, g) {

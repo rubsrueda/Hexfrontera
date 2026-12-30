@@ -1026,6 +1026,9 @@
   "tutorial.flw44": "Unit blocking the front: move it to clear the way",
   "tutorial.flw45": "Fog nearby: explore to reveal the map",
   "tutorial.flw46": "Unit in danger zone: move it to safety",
+  "tutorial.flw47": "Crisis: you produce 💰+{ingreso_oro} and 🪵+0, the bank does not even quote your wood. What is scarce sells dear: take the marked 🪵 hex.",
+  "tutorial.flw48": "Scarce wood sells dear: 1🪵→{ratio_madera}💰. Tap your capital → 🏦 Bank and sell {vende_madera}🪵 for {recibe_oro}💰.",
+  "tutorial.flw49": "Low on gold ({oro_stock}💰). In your capital bank, a loan gives +{prestamo_importe}💰 now and costs {prestamo_coste_turno}/turn for {prestamo_turnos} turns: debt to grow, not free money.",
   "tutorial.flw99": "No useful actions pending: end turn"
 });
 })(typeof window !== 'undefined' ? window : globalThis);
