@@ -135,7 +135,10 @@
       caravans: [], tradeBlocked: {}, storms: [],
       replayLog: o.isReplay ? null : [], isReplay: !!o.isReplay, noReplay: !!o.isReplay,
       startRes: o.startRes || HF.CFG.start, _customCells: o.customCells || null,
-      stat: { kills: 0, lost: 0, cuts: 0, deserts: 0, isolatedEver: false, built: 0, captured: 0, recruited: 0 }
+      stat: { kills: 0, lost: 0, cuts: 0, deserts: 0, isolatedEver: false, built: 0, captured: 0, recruited: 0 },
+      // Fase 2: primera partida (tutorial-crisis) y registro económico real
+      // (operaciones de banca/préstamos) para el resumen de fin de partida.
+      _tutorial: !!o._tutorial, bankOps: []
     };
     let caps;
     const hasCustomUnits = !!(o.customCells && o.customCells.some(d => d && d.u));
@@ -2042,7 +2045,8 @@
       ? HF.Diplomacy.plainFaction(f) : f);
     g.undo.push(JSON.stringify({
       cells: g.cells.map(c => c && stripCell(c)), f: facs, stat: g.stat,
-      fogMap: g.fogMap ? Array.from(g.fogMap) : null, rl: g.replayLog ? g.replayLog.length : null
+      fogMap: g.fogMap ? Array.from(g.fogMap) : null, rl: g.replayLog ? g.replayLog.length : null,
+      bl: Array.isArray(g.bankOps) ? g.bankOps.length : null
     }));
     if (g.undo.length > 30) g.undo.shift();
   }
@@ -2059,6 +2063,7 @@
     }
     if (s.fogMap) g.fogMap = Int8Array.from(s.fogMap);
     if (s.rl != null && g.replayLog) g.replayLog.length = s.rl;
+    if (s.bl != null && Array.isArray(g.bankOps)) g.bankOps.length = s.bl;
     HF.supply(g); HF.updateFog(g);
     return true;
   };
@@ -2550,6 +2555,7 @@
     if (f.human) snap(g);
     s.gold += HF.CFG.loan.amount; syncTotals(f);
     f.loan = { comp, turns: HF.CFG.loan.turns, perTurn: HF.CFG.loan.perTurn, cell: ci };
+    (g.bankOps = g.bankOps || []).push({ seat: f.id, kind: 'loan', turn: g.turn, amount: HF.CFG.loan.amount, perTurn: HF.CFG.loan.perTurn, turns: HF.CFG.loan.turns });
     if (f.human) ev(g, ci, 'Empréstito: +' + HF.CFG.loan.amount + ' oro · deuda ' + HF.CFG.loan.perTurn + '/turno', 'good');
     HF.updateFog(g);
     return { ok: true, amount: HF.CFG.loan.amount, turns: HF.CFG.loan.turns, perTurn: HF.CFG.loan.perTurn };
@@ -2594,6 +2600,7 @@
     if (f.human) ev(g, ci, 'Banca: +' + qty + ' ' + RN[target] + ' por ' + cost + ' oro', 'good');
     HF.updateFog(g);
     if (g.replayLog && !g.noReplay) g.replayLog.push([10, target, qty, ci]);
+    (g.bankOps = g.bankOps || []).push({ seat: f.id, kind: 'bank', turn: g.turn, give: 'gold', get: target, qty: cost, getQty: qty });
     return { ok: true, cost: cost, exact: exact, qty: qty, target: target, rate: q.rate };
   };
 
@@ -2643,6 +2650,7 @@
     if (f.human) ev(g, ci, 'Banca: -' + qty + ' ' + RN[give] + ' → +' + q.getQty + ' ' + RN[get], 'good');
     HF.updateFog(g);
     if (g.replayLog && !g.noReplay) g.replayLog.push([12, ci, give, get, qty]);
+    (g.bankOps = g.bankOps || []).push({ seat: f.id, kind: 'bank', turn: g.turn, give: give, get: get, qty: qty, getQty: q.getQty });
     return { ok: true, qty: qty, give: give, get: get, getQty: q.getQty, target: get };
   };
   // Semántica antigua solo para repeticiones [11] ya grabadas:
@@ -2669,6 +2677,94 @@
     syncTotals(f);
     HF.updateFog(g);
     return { ok: true, qty: qty, target: get, giveNeeded: giveNeeded };
+  };
+
+  // ---------- Fase 2: tutorial-crisis + resumen económico ----------
+  // La tesis del juego: parece de combate y es de recursos/deuda. La banca
+  // paga por escasez (precio = producción de oro / producción del recurso
+  // × fee): lo que apenas produces vale mucho. Estas funciones son puras
+  // (solo leen el estado) para poder probarlas en Node sin navegador.
+  HF.bankOpsOf = function (g, seat) {
+    return (Array.isArray(g && g.bankOps) ? g.bankOps : []).filter(o => o && o.seat === seat);
+  };
+  HF.economicSummary = function (g, seat) {
+    seat = seat == null ? (g.mySeat || 0) : seat;
+    const f = g.f[seat];
+    if (!f) return null;
+    const pv = HF.preview(g, f, null);
+    const stock = HF.stockFor(g, f, null);
+    let cells = 0, cities = 0, towns = 0, units = 0;
+    for (const c of g.cells) {
+      if (!c) continue;
+      if (c.o === seat) { cells++; if (c.b === B.CIUDAD) cities++; else if (c.b === B.PUEBLO) towns++; }
+      if (c.u && c.u.owner === seat) units++;
+    }
+    const ops = HF.bankOpsOf(g, seat);
+    const bank = ops.filter(o => o.kind === 'bank');
+    const loans = ops.filter(o => o.kind === 'loan');
+    const sum = (list, k, res) => list.filter(o => o[k] === res).reduce((a, o) => a + (k === 'give' ? o.qty : o.getQty), 0);
+    // Mejor rival por ingreso total: la comparación que explica el resultado.
+    let rival = null;
+    g.f.forEach((rf, k) => {
+      if (k === seat || !rf) return;
+      const ri = HF.income(g, rf, null);
+      const total = ri.gold + ri.food + ri.wood;
+      const rcells = g.cells.filter(c => c && c.o === k).length;
+      if (!rival || total > rival.incomeTotal) rival = { seat: k, name: rf.name, income: ri, incomeTotal: total, cells: rcells, alive: rf.alive !== false };
+    });
+    return {
+      seat: seat, turn: g.turn, stock: stock, income: pv.inc,
+      net: { gold: pv.netGold, food: pv.netFood, wood: pv.inc.wood },
+      upkeepGold: pv.upkeepGold, upkeepFood: pv.upkeep,
+      cells: cells, cities: cities, towns: towns, units: units,
+      bankOps: bank.length,
+      bankGiven: { gold: sum(bank, 'give', 'gold'), food: sum(bank, 'give', 'food'), wood: sum(bank, 'give', 'wood') },
+      bankGot: { gold: sum(bank, 'get', 'gold'), food: sum(bank, 'get', 'food'), wood: sum(bank, 'get', 'wood') },
+      loansTaken: loans.length,
+      loanBorrowed: loans.reduce((a, o) => a + (o.amount || 0), 0),
+      loanActive: f.loan && f.loan.turns > 0 ? { turns: f.loan.turns, perTurn: f.loan.perTurn } : null,
+      rival: rival
+    };
+  };
+  // Estado de la crisis de los 3 primeros turnos de la primera partida.
+  // Paso 1: sin producción de madera la banca ni cotiza madera -> tomar una
+  // casilla de madera. Paso 2: con madera escasa (poca producción frente al
+  // oro) venderla en la capital paga mucho. Paso 3: hecho; queda la deuda.
+  HF.tutorialCrisis = function (g, seat) {
+    seat = seat == null ? (g.mySeat || 0) : seat;
+    if (!g || !g._tutorial || g.over || g.turn > 3 || !g.f[seat]) return { active: false };
+    const f = g.f[seat];
+    const inc = HF.income(g, f, null);
+    const stock = HF.stockFor(g, f, null);
+    const cap = g.cells.find(c => c && c.cap && c.o === seat && c.b === B.CIUDAD) || null;
+    const quote = HF.bankQuote(g, f, 'wood');
+    const sell10Gold = quote ? HF.bankTradeQuote(g, f, 'wood', 'gold', 10) : null;
+    const sell10Food = quote ? HF.bankTradeQuote(g, f, 'wood', 'food', 10) : null;
+    const soldWood = HF.bankOpsOf(g, seat).filter(o => o.kind === 'bank' && o.give === 'wood');
+    // Casilla de madera objetivo: alcanzable por alguna unidad propia si la
+    // hay; si no, la más cercana a la capital.
+    let woodCell = -1, woodDist = 1e9;
+    const reach = new Set();
+    for (const c of g.cells) {
+      if (c && c.u && c.u.owner === seat && HF.options) {
+        try { for (const i of HF.options(g, c.i).keys()) reach.add(i); } catch (e) { }
+      }
+    }
+    for (const c of g.cells) {
+      if (!c || c.res !== HF.RES.MADERA || c.o === seat) continue;
+      const d = (reach.has(c.i) ? 0 : 100) + (cap ? HF.hexDist(cap, c) : 0);
+      if (d < woodDist) { woodDist = d; woodCell = c.i; }
+    }
+    const step = soldWood.length ? 'done' : (inc.wood > 0 ? 'sell-wood' : 'capture-wood');
+    return {
+      active: true, step: step, turn: g.turn, income: inc, stock: stock,
+      capitalIdx: cap ? cap.i : -1, woodCellIdx: woodCell,
+      woodRate: quote ? quote.rate : null,
+      sell10Gold: sell10Gold ? sell10Gold.getQty : null,
+      sell10Food: sell10Food ? sell10Food.getQty : null,
+      lastSale: soldWood.length ? soldWood[soldWood.length - 1] : null,
+      loanTerms: HF.CFG.loan, hasLoan: !!(f.loan && f.loan.turns > 0)
+    };
   };
 
   // ---------- niebla ----------
