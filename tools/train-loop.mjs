@@ -39,6 +39,7 @@ const MAX_TURNS = opt('turns', 60);
 const RADIUS = opt('radius', 12);
 const HUMAN = args.includes('--human') || args.some(a => a.startsWith('--human-file='));
 const HUMAN_LR = opt('human-lr', 10);   // imitación humana: 5x el auto-juego (2)
+const NIGHTLY = args.includes('--nightly'); // CI nocturno: sin filas humanas nuevas no entrena
 
 /* Motor headless, mismo patrón que tools/ai-benchmark.mjs */
 const quiet = { log(){}, warn(){}, error: console.error };
@@ -261,7 +262,7 @@ async function loadHumanRows() {
   }
   const base = (process.env.SUPABASE_URL || 'https://wwafeitljxnlvmjtwsjz.supabase.co').replace(/\/$/, '');
   const url = base + '/rest/v1/hf_learn_rows?human=eq.true&won=not.is.null' +
-    '&select=game_id,turn,seat,kind,detail,eco,won&order=created_at.asc&limit=50000';
+    '&select=id,created_at,game_id,turn,seat,kind,detail,eco,won&order=id.asc&limit=50000';
   try {
     const res = await fetch(url, { headers: { apikey: key, Authorization: 'Bearer ' + key } });
     if (!res.ok) {
@@ -294,15 +295,39 @@ function humanGroups(rows) {
     .map(g => ({ avg: Object.fromEntries(FEATURES.map(k => [k, g.sum[k] / g.n])), sign: g.sign, n: g.n }));
 }
 
+/* Marca de agua: no re-entrenar sobre las mismas filas cada noche.
+ * ai_learn_state.json guarda el último id procesado; solo se actualiza
+ * cuando se procesaron filas nuevas. */
+const statePath = path.join(ROOT, 'ai_learn_state.json');
+let learnState = { lastId: 0, lastCreatedAt: null, totalRows: 0, totalGroups: 0, updatedAt: null };
+if (fs.existsSync(statePath)) { try { learnState = { ...learnState, ...JSON.parse(fs.readFileSync(statePath, 'utf8')) }; } catch {} }
+
 let human = [];
 if (HUMAN) {
-  const rows = await loadHumanRows();
-  if (rows) {
+  const allRows = await loadHumanRows();
+  if (!allRows && NIGHTLY) {
+    console.log('[train] nocturno: sin acceso a hf_learn_rows (¿falta el secret SUPABASE_SERVICE_ROLE_KEY?). No entreno; esto no es un fallo.');
+    process.exit(0);
+  }
+  if (allRows) {
+    const rows = allRows.filter(r => r.id == null || Number(r.id) > (learnState.lastId || 0));
     human = humanGroups(rows);
     const wins = human.filter(g => g.sign > 0).length;
-    console.log(`[train] partidas humanas: ${rows.length} filas, ${human.length} grupos ` +
+    console.log(`[train] partidas humanas: ${rows.length} filas nuevas (${allRows.length} en total, marca de agua id>${learnState.lastId || 0}), ${human.length} grupos ` +
       `(${wins} ganadas a imitar, ${human.length - wins} perdidas a evitar), peso x${HUMAN_LR}`);
-    if (!rows.length) console.log('[train] aún no hay filas humanas: juega una partida terminada con el SQL aplicado y vuelve.');
+    if (!rows.length) {
+      console.log('[train] sin filas humanas nuevas desde la marca de agua: nada que aprender esta noche.');
+      if (NIGHTLY) process.exit(0);
+    } else {
+      const maxId = Math.max(learnState.lastId || 0, ...rows.map(r => Number(r.id) || 0));
+      const lastRow = rows[rows.length - 1];
+      learnState = { lastId: maxId, lastCreatedAt: lastRow.created_at || learnState.lastCreatedAt,
+        totalRows: (learnState.totalRows || 0) + rows.length,
+        totalGroups: (learnState.totalGroups || 0) + human.length,
+        updatedAt: new Date().toISOString() };
+      fs.writeFileSync(statePath, JSON.stringify(learnState, null, 2) + '\n');
+      console.log(`[train] marca de agua actualizada: id<=${maxId} procesado (${learnState.totalRows} filas acumuladas).`);
+    }
   }
 }
 
@@ -360,3 +385,4 @@ for (let gen = 1; gen <= GENERATIONS; gen++) {
   }
 }
 console.log('[train] campeón final:', JSON.stringify(champion));
+console.log('[train] resumen: ' + (human.length ? human.length + ' grupos humanos imitados' : 'sin imitación humana') + '; pesos en ai_weights.json solo cambian si la puerta se supera.');
