@@ -78,5 +78,63 @@ for (const [seed, biome] of [[42, 'forest'], [818512020, 'plains']]) {
   ok(r2.errors === 0 && hash(g) === hash(r2.sim), seed + ' replay exacto aunque cambie el mapgen');
 }
 
+// --- Caminos de creación -> payload con foto -> replay 0 errores ---
+// Regresión S7BK3 (29-12-2026): partida nueva compartida sin foto.
+{
+  const check = (label, make) => {
+    const HF = load();
+    const g = make(HF);
+    const cap = g.cells.find(c => c && c.cap && c.o === 0);
+    if (cap) { HF.bankTrade(g, cap.i, 'wood', 'gold', 3); HF.bankTrade(g, cap.i, 'gold', 'food', 10); }
+    for (let t = 0; t < 4 && !g.over; t++) HF.endTurn(g, HF.aiPlay);
+    const payload = HF.replayPayload(g);
+    ok(!!(payload.setup.init && payload.setup.init.cells.length), label + ': payload con foto');
+    const H = load();
+    const sim = H.replayStart(JSON.parse(JSON.stringify(payload)));
+    let errors = 0;
+    for (const t of payload.log) { try { H.replayApply(sim, t); } catch (e) { errors++; } }
+    ok(errors === 0, label + ': replay 0 errores (' + payload.log.length + ' acciones)');
+    return { HF, g, payload };
+  };
+  // Escaramuza exacta de S7BK3: R8 bosque, niebla FULL, normal.
+  check('escaramuza S7BK3', HF => HF.makeGame(
+    { mode: 'skirmish', seed: 682965649, size: 'small', biome: 'forest', fog: 'FULL', difficulty: 'normal', goal: { type: 'conquer' } }, tribe));
+  // Campaña (spec de HF.campaign vía makeGame).
+  check('campaña', HF => HF.makeGame(HF.campaign[5], tribe));
+  // Tutorial / primer contacto (spec de firstContact).
+  check('tutorial', HF => HF.makeGame(
+    { mode: 'skirmish', size: 'small', seed: 818512020, R: 9, biome: 'plains', fog: 'FULL', difficulty: 'easy', goal: { type: 'conquer' }, _tutorial: true }, tribe));
+  // Editor / mapa comunitario con customCells.
+  check('editor', HF => {
+    const base = HF.makeGame({ mode: 'skirmish', seed: 7, size: 'small', biome: 'plains', fog: 'FULL', difficulty: 'normal', goal: { type: 'conquer' } }, tribe);
+    const cells = base._replayInit.cells;
+    return HF.makeGame({ mode: 'community', seed: 7, size: 'large', n: 2, R: 8, biome: 'plains', fog: 'FULL', difficulty: 'normal', goal: { type: 'conquer' }, customCells: cells }, tribe);
+  });
+  // Online: estado serializado por el host y deserializado en el cliente.
+  check('online serialize', HF => {
+    const g = HF.makeGame({ mode: 'skirmish', seed: 99, size: 'small', biome: 'forest', fog: 'FULL', difficulty: 'normal', goal: { type: 'conquer' } }, tribe);
+    return HF.deserialize(JSON.parse(JSON.stringify(HF.serialize(g))));
+  });
+  // Rescate: partida sin foto y sin acciones -> ensureReplayInit la toma.
+  {
+    const HF = load();
+    const g = HF.makeGame({ mode: 'skirmish', seed: 682965649, size: 'small', biome: 'forest', fog: 'FULL', difficulty: 'normal', goal: { type: 'conquer' } }, tribe);
+    g._replayInit = null;
+    ok(HF.ensureReplayInit(g) === true && !!g._replayInit, 'rescate sin foto antes de jugar');
+    const cap = g.cells.find(c => c && c.cap && c.o === 0);
+    HF.bankTrade(g, cap.i, 'gold', 'food', 10);
+    for (let t = 0; t < 3 && !g.over; t++) HF.endTurn(g, HF.aiPlay);
+    const payload = HF.replayPayload(g);
+    const H = load(); const sim = H.replayStart(JSON.parse(JSON.stringify(payload)));
+    let errors = 0;
+    for (const t of payload.log) { try { H.replayApply(sim, t); } catch (e) { errors++; } }
+    ok(errors === 0, 'rescate: replay 0 errores');
+    // Con acciones ya jugadas no se inventa la foto.
+    const g2 = HF.makeGame({ mode: 'skirmish', seed: 5, size: 'small', biome: 'plains', fog: 'FULL', difficulty: 'normal', goal: { type: 'conquer' } }, tribe);
+    g2._replayInit = null; g2.replayLog.push([4, 0]);
+    ok(HF.ensureReplayInit(g2) === false && !g2._replayInit, 'sin foto y con acciones: no se inventa');
+  }
+}
+
 if (fail) { console.error(fail + ' fallos'); process.exit(1); }
 console.log('TODO OK');

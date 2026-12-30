@@ -171,6 +171,13 @@
     // al activarse una versión nueva, recargar una vez para no quedarse con JS viejo
     const reload = () => { if (!window.__hfSwReload) { window.__hfSwReload = true; location.reload(); } };
     navigator.serviceWorker.register('sw.js').then(reg => {
+      // Comprobar actualización al arrancar y al volver a la pestaña: sin
+      // esto, una página abierta durante un despliegue sigue jugando con
+      // el JS viejo entero (S7BK3: payload sin foto inicial, 98/106
+      // acciones irreconstruibles, en una partida abierta desde cero).
+      const check = () => { try { reg.update(); } catch (e) { } };
+      check();
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
       reg.addEventListener('updatefound', () => {
         const nw = reg.installing;
         if (nw) nw.addEventListener('statechange', () => { if (nw.state === 'activated') reload(); });

@@ -63,6 +63,13 @@
 
   HF.startGame = function (g) {
     if (!(g.startedAt > 0)) g.startedAt = Date.now();
+    // Foto inicial de la repetición: newGame la toma, pero si la partida
+    // llegó por un camino que no la guardó (JS mezclado de dos versiones,
+    // estado online sin foto) y aún no se ha jugado ninguna acción, este
+    // es el último momento en que el mapa inicial sigue intacto.
+    // S7BK3 (29-12-2026): partida nueva compartida sin foto y 98/106
+    // acciones irreconstruibles.
+    if (HF.ensureReplayInit) HF.ensureReplayInit(g);
     // Primera partida (tutorial-crisis, Fase 2): HF.firstContact deja esta
     // marca antes de startGame; makeGame no propaga spec._tutorial, así que
     // sin esto g._tutorial era siempre undefined (y el prólogo no se omitía).

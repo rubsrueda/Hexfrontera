@@ -165,7 +165,7 @@
       else if (m) { const t = m.querySelector('textarea'); if (t) t.select(); }
     } catch (e) { if (m) { const t = m.querySelector('textarea'); if (t) t.select(); } }
   }
-  async function shareModal(code, e) {
+  async function shareModal(code, e, noInit) {
     // Enlace corto ?r=XXXXX: el código completo de la partida se guarda en la
     // nube. Si no hay nube/dirección pública, se cae al enlace #replay=.
     let url = HF.shareUrl ? HF.shareUrl('replay', code, true) : '';
@@ -182,6 +182,7 @@
     }
     HF.modal(`<h3>🎬 Código de la partida</h3>
       <div class="dim small">${HF.esc(e ? e.label : 'Partida')} · ${e ? 'T' + e.turn : ''}</div>
+      ${noInit ? '<p class="neg small">⚠️ Esta repetición se grabó sin foto del mapa inicial: al reproducirla puede desincronizarse. Las partidas nuevas ya la guardan.</p>' : ''}
       ${url
         ? `<div class="dim small">${short ? 'Enlace corto de la repetición' : 'Enlace'}</div><textarea readonly id="repUrl" style="min-height:80px">${HF.esc(url)}</textarea>
            ${url.length > 6000 ? '<p class="neg small">El enlace es muy largo y algunos chats lo truncan. También puedes compartir el código.</p>' : ''}`
@@ -201,16 +202,20 @@
     try {
       if (g && g.replayId) id = g.replayId;
       let e = entry(id);
-      let code;
-      if (g && !g.isReplay) code = await saveCode(g);
+      let code, noInit = false;
+      if (g && !g.isReplay) { noInit = !g._replayInit; code = await saveCode(g); }
       else {
         const d = all()[id];
         if (!d || !d.payload) return HF.toast('No hay repetición guardada');
-        code = d.code || await HF.encodeReplay(d.payload);
+        noInit = !(d.payload.setup && d.payload.setup.init);
+        // Un código cacheado de antes de la foto inicial compartiría la
+        // repetición rota aunque el payload guardado ya la tenga: se
+        // regenera siempre desde el payload actual.
+        code = await HF.encodeReplay(d.payload);
         const data = all(); data[id].code = code; persist(list(), data);
       }
       if (!e) e = entry(id);
-      await shareModal(code, e);
+      await shareModal(code, e, noInit);
     } catch (err) {
       HF.toast('No se pudo generar el código');
     }

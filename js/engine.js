@@ -123,6 +123,18 @@
       }))
     };
   };
+  // Red de seguridad: si una partida llega a startGame sin foto (camino de
+  // creación que no pasó por newGame, estado online sin foto, JS mezclado
+  // de dos versiones) y aún no se jugó ninguna acción, la foto se toma
+  // ahora, con el mapa inicial todavía intacto. Con acciones ya jugadas
+  // no se inventa: devuelve false y la UI avisa al compartir.
+  HF.ensureReplayInit = function (g) {
+    if (!g || g.isReplay) return false;
+    if (g._replayInit) return true;
+    if (g.replayLog && g.replayLog.length) return false;
+    try { g._replayInit = HF.replayInitSnapshot(g); return true; }
+    catch (e) { console.error('[replay] foto inicial', e); return false; }
+  };
   HF.newGame = function (o) {
     console.log('newGame - mode:', o.mode, 'fog:', o.fog, 'R:', o.R, 'factions:', o.factions.length);
     const nF = o.factions.length;
