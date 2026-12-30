@@ -68,3 +68,6 @@ UPDATE hf_tutorial_flujos SET prioridad = v.p FROM (VALUES
   ('FLW-14',11),('FLW-49',12),('FLW-40',13),('FLW-41',14),('FLW-42',15),
   ('FLW-43',16),('FLW-44',17),('FLW-37',18),('FLW-39',19),('FLW-30',20),
   ('FLW-31',21)) AS v(codigo, p) WHERE codigo_flujo = v.codigo;
+-- Voz del mapa: bono de terreno y niebla se quedan (entretienen, no dominan).
+UPDATE hf_tutorial_flujos SET activa = TRUE, prioridad = 22 WHERE codigo_flujo = 'FLW-36';
+UPDATE hf_tutorial_flujos SET activa = TRUE, prioridad = 23 WHERE codigo_flujo = 'FLW-45';

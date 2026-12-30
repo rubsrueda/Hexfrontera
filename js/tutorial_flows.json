@@ -2002,11 +2002,11 @@
     {
       "codigo_flujo": "FLW-36",
       "dominio": "combate",
-      "prioridad": 36,
+      "prioridad": 22,
       "solo_ui": true,
       "mensaje_jugador": "Tu unidad tiene bono de terreno: posición ventajosa",
       "mensaje_key": "tutorial.flw36",
-      "activa": false,
+      "activa": true,
       "condiciones": [
         {
           "condicion_id": "unidad_seleccionada_y_puede_mover",
@@ -2363,11 +2363,11 @@
     {
       "codigo_flujo": "FLW-45",
       "dominio": "movimiento",
-      "prioridad": 45,
+      "prioridad": 23,
       "solo_ui": true,
       "mensaje_jugador": "Hay niebla cercana: explora para revelar el mapa",
       "mensaje_key": "tutorial.flw45",
-      "activa": false,
+      "activa": true,
       "condiciones": [
         {
           "condicion_id": "casilla_en_niebla",
