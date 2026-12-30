@@ -1,0 +1,74 @@
+# Aprendizaje nocturno de la IA rival de Federati.
+# Cada noche lee las partidas humanas nuevas de hf_learn_rows (Supabase),
+# imita al ganador, pasa la puerta de calidad con asientos intercambiados
+# y solo publica ai_weights.json si el candidato supera al campeón.
+# Sin filas nuevas o sin secret, termina en verde con aviso: no es un fallo.
+#
+# Requisito (una vez): secret SUPABASE_SERVICE_ROLE_KEY en
+# Settings → Secrets and variables → Actions (valor: service_role de
+# Supabase, proyecto Iberion). Nunca en el repo ni por chat.
+name: IA aprende (nocturno)
+
+on:
+  schedule:
+    - cron: '0 9 * * *'   # 09:00 UTC = 03:00 CST (CDMX, sin horario de verano)
+  workflow_dispatch: {}
+
+permissions:
+  contents: write   # solo para commitear ai_weights.json / ai_learn_state.json
+
+concurrency:
+  group: ai-learn-nightly
+  cancel-in-progress: false
+
+jobs:
+  learn:
+    name: Entrenar con partidas humanas
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.x'
+
+      - name: Entrenar (solo si hay filas humanas nuevas)
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "::warning::Falta el secret SUPABASE_SERVICE_ROLE_KEY (Settings → Secrets and variables → Actions). La IA no aprende esta noche; créalo con la service_role de Supabase Iberion."
+            echo "### IA aprende: sin secret, nada que hacer" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          node tools/train-loop.mjs --human --nightly \
+            --generations=6 --games=12 --train=6 --radius=8 --turns=40 \
+            | tee train-nightly.log
+          {
+            echo "### IA aprende (nocturno)"
+            echo ""
+            echo '```'
+            grep -E '^\[train\] (partidas humanas|sin filas|marca de agua|gen |resumen)' train-nightly.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publicar pesos y marca de agua si cambiaron
+        run: |
+          if git diff --quiet -- ai_weights.json ai_learn_state.json; then
+            echo "Sin cambios: o no hubo filas nuevas o el candidato no superó la puerta. No se commitea nada."
+            exit 0
+          fi
+          git config user.name "federati-ai-learn"
+          git config user.email "actions@github.com"
+          git add ai_weights.json ai_learn_state.json
+          if git diff --cached --quiet -- ai_weights.json; then
+            MSG="IA: marca de agua actualizada (candidato no superó la puerta)"
+          else
+            MSG="IA: pesos nuevos aprendidos de partidas humanas (puerta superada)"
+          fi
+          git commit -m "$MSG"
+          git push
+          echo "Publicado: $MSG" >> "$GITHUB_STEP_SUMMARY"
