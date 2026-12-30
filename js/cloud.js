@@ -494,6 +494,23 @@
     return res;
   }
 
+  // ---------- aprendizaje desde partidas terminadas ----------
+  // Sube un lote de filas de js/learn-live.js a hf_learn_rows
+  // (supabase/hf_learn_rows.sql). La tabla solo admite insert anónimo con
+  // RLS: nadie puede leer ni borrar filas desde el cliente. Si la tabla aún
+  // no existe (SQL sin aplicar), devuelve ok:false con status 404 y el
+  // llamador conserva las filas en su cola local.
+  async function insertLearnRows(rows) {
+    if (!Array.isArray(rows) || !rows.length) return { ok: true, status: 201, inserted: 0 };
+    const r = await request('/hf_learn_rows', {
+      method: 'POST',
+      headers: { Prefer: 'return=minimal' },
+      body: rows,
+      timeout: 9000
+    });
+    return { ok: !!r.ok, status: r.status || 0, offline: !!r.offline, inserted: r.ok ? rows.length : 0 };
+  }
+
   async function ping() {
     const r = await request('/hf_players?select=player_id&limit=1');
     return !!r.ok;
@@ -720,7 +737,7 @@
   }
 
   HF.cloud = {
-    request, ping, initIdentity, ensureRegistered,
+    request, ping, initIdentity, ensureRegistered, insertLearnRows,
     playerId, secretKey, isPremium, recoveryEmail, verifyLicense,
     profileData, saveProfileCloud, saveProfileSoon, refreshProfile, linkDevice, restoreFromRow, setRecoveryEmail, recoverByEmail,
     generateSecretKey, setSecretKey,

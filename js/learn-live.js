@@ -2,9 +2,14 @@
    Núcleo: que el hecho de que una partida suceda la convierta en aprendizaje.
    Cada acción se anota EN EL MOMENTO (sin replay ni reconstrucción) con el
    estado económico y de territorio; al terminar, las decisiones quedan
-   etiquetadas con ganador/perdedor y se guardan como filas de entrenamiento
-   en localStorage (clave hf_learn_rows_v1), listas para exportar al bucle
-   de tools/train-loop.mjs. No altera el juego: solo observa. */
+   etiquetadas con ganador/perdedor y se suben a Supabase (tabla
+   hf_learn_rows, ver supabase/hf_learn_rows.sql) para que
+   tools/train-loop.mjs --human entrene con ellas.
+   La cola vive en localStorage (clave hf_learn_rows_v1): las filas solo se
+   borran tras un 201 del servidor; si no hay red o la tabla aún no existe
+   (404, SQL sin aplicar), se quedan y se reintenta en la siguiente partida
+   o al arrancar. Nunca se pierde una fila ni se duplica una subida.
+   No altera el juego: solo observa. */
 (function (G) {
   'use strict';
   const HF = G.HF;
@@ -54,16 +59,71 @@
     } catch (e) { /* el registro nunca rompe la partida */ }
   }
 
+  function loadQueue() {
+    try {
+      const q = JSON.parse(G.localStorage.getItem(KEY) || '[]');
+      return Array.isArray(q) ? q : [];
+    } catch (e) { return []; }
+  }
+  function saveQueue(q) {
+    try { G.localStorage.setItem(KEY, JSON.stringify(q.slice(-MAX_ROWS))); } catch (e) {}
+  }
+
   function finish(g) {
     try {
       const winner = g.over && g.over.winner != null ? g.over.winner : -1;
       for (const r of rows) r.won = winner === -1 ? null : (r.seat === winner);
-      let saved = [];
-      try { saved = JSON.parse(G.localStorage.getItem(KEY) || '[]'); } catch (e) {}
-      saved = saved.concat(rows).slice(-MAX_ROWS);
-      G.localStorage.setItem(KEY, JSON.stringify(saved));
+      saveQueue(loadQueue().concat(rows));
       rows = []; gameId = null;
+      // Subida inmediata; si falla, la cola espera a la siguiente partida.
+      flush();
     } catch (e) {}
+  }
+
+  /* ---------- subida a Supabase (hf_learn_rows) ---------- */
+  const CHUNK = 500;
+  let flushing = false;
+
+  function toDbRow(r) {
+    return {
+      game_id: String(r.game || 'sin-id').slice(0, 80),
+      player_id: (HF.cloud && HF.cloud.playerId) ? HF.cloud.playerId() : null,
+      turn: Math.max(1, Math.min(200, r.turn | 0 || 1)),
+      seat: Math.max(0, Math.min(15, r.seat | 0)),
+      human: !!r.human,
+      kind: r.kind,
+      detail: r.detail || {},
+      eco: r.eco || {},
+      won: r.won === true ? true : r.won === false ? false : null,
+      app_version: (HF.CFG && HF.CFG.version) || 'web'
+    };
+  }
+
+  // Vacía la cola en lotes. Solo borra lo confirmado con 201; ante 404
+  // (tabla sin crear), error de red o cualquier fallo, conserva todo y
+  // devuelve el estado para poder comprobarlo desde consola.
+  async function flush() {
+    if (flushing) return { ok: false, busy: true, pending: loadQueue().length };
+    if (!HF.cloud || typeof HF.cloud.insertLearnRows !== 'function') {
+      return { ok: false, noCloud: true, pending: loadQueue().length };
+    }
+    flushing = true;
+    let uploaded = 0, status = 0;
+    try {
+      for (;;) {
+        const q = loadQueue();
+        if (!q.length) break;
+        const batch = q.slice(0, CHUNK);
+        const r = await HF.cloud.insertLearnRows(batch.map(toDbRow));
+        status = r.status || 0;
+        if (!r.ok) break;               // 404/red: la cola se queda intacta
+        uploaded += batch.length;
+        // Borrar solo lo subido; lo que haya entrado mientras tanto se queda.
+        saveQueue(loadQueue().slice(batch.length));
+      }
+    } catch (e) { /* la cola manda: sin confirmar, no se borra nada */ }
+    flushing = false;
+    return { ok: status === 201 || uploaded > 0, status, uploaded, pending: loadQueue().length };
   }
 
   function hook(name, kind, detailFn) {
@@ -97,8 +157,17 @@
 
   HF.learnLive = {
     rows: () => rows.slice(),
-    saved: () => { try { return JSON.parse(G.localStorage.getItem(KEY) || '[]'); } catch (e) { return []; } },
+    saved: () => loadQueue(),
+    pending: () => loadQueue().length,
+    flush,
     exportJSON: () => JSON.stringify(HF.learnLive.saved()),
     clear: () => { try { G.localStorage.removeItem(KEY); } catch (e) {} }
   };
+
+  // Filas de partidas anteriores que quedaron en cola (sin red, tabla sin
+  // crear…): reintentar al arrancar, cuando cloud.js ya está cargado.
+  // learn-live se carga antes que cloud.js, de ahí la espera.
+  if (typeof G.setTimeout === 'function') {
+    G.setTimeout(() => { try { flush(); } catch (e) {} }, 4000);
+  }
 })(typeof window !== 'undefined' ? window : globalThis);

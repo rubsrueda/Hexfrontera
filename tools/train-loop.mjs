@@ -14,7 +14,15 @@
  *    una versión peor.
  *
  * Uso: node tools/train-loop.mjs [--generations=20] [--games=40] [--seeds=100]
+ *      node tools/train-loop.mjs --human   (suma las partidas humanas)
  * Salida: ai_weights.json (solo si la puerta se supera) + informe por consola.
+ *
+ * --human: lee de Supabase (tabla hf_learn_rows, ver
+ * supabase/hf_learn_rows.sql) las decisiones humanas de partidas terminadas
+ * e imita al ganador con más peso que el auto-juego. Necesita la clave
+ * service_role en la variable de entorno SUPABASE_SERVICE_ROLE_KEY (nunca
+ * en el repo); SUPABASE_URL opcional. Sin clave o sin tabla, avisa y sigue
+ * solo con auto-juego. --human-file=filas.json lee filas exportadas (pruebas).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,6 +37,8 @@ const GATE_GAMES = opt('games', 40);
 const SEED0 = opt('seeds', 1000);
 const MAX_TURNS = opt('turns', 60);
 const RADIUS = opt('radius', 12);
+const HUMAN = args.includes('--human') || args.some(a => a.startsWith('--human-file='));
+const HUMAN_LR = opt('human-lr', 10);   // imitación humana: 5x el auto-juego (2)
 
 /* Motor headless, mismo patrón que tools/ai-benchmark.mjs */
 const quiet = { log(){}, warn(){}, error: console.error };
@@ -200,6 +210,102 @@ function evaluate(w, rivalW, games, seed0) {
   return { wins, draws, losses, points: wins + draws / 2 };
 }
 
+
+/* 2b. Partidas humanas (hf_learn_rows): imitación del ganador.
+ * Cada fila es una decisión registrada en vivo con su economía y won.
+ * Se agrupa por partida y resultado para que una partida larga no pese
+ * más que una corta: se promedia el vector de rasgos por grupo. */
+function rowFeatures(r) {
+  const f = Object.fromEntries(FEATURES.map(k => [k, 0]));
+  const d = r.detail || {}, eco = r.eco || {}, turn = r.turn || 1;
+  if (r.kind === 'recruit') f.recruit = 1;
+  else if (r.kind === 'build') f[d.building === 5 ? 'buildCity' : 'buildTown'] = 1; // HF.B.CIUDAD=5
+  else if (r.kind === 'loan') { f.loan = 1; if (turn <= 10) f.earlyEconomy = 1; }
+  else if (r.kind === 'bank') {
+    if (d.give === 'wood') f.bankSellWood = 1;
+    else if (d.give === 'food') f.bankSellFood = 1;
+    else if ((d.get || d.target) === 'wood') f.bankBuyWood = 1;
+    else if ((d.get || d.target) === 'food') f.bankBuyFood = 1;
+    if (turn <= 10) f.earlyEconomy = 1;
+  } else if (r.kind === 'unit') {
+    const mk = d.moveKind;
+    if (mk === 'chop') { f.chop = 1; if (turn <= 10) f.earlyEconomy = 1; }
+    else if (mk === 'fuse') f.fuse = 1;
+    else if (mk === 'atk' || mk === 'shoot' || mk === 'siege' || mk === 'raid') {
+      f.attackUnit = 1; if (turn > 15) f.lateAttack = 1;
+    } else if (turn <= 10) { f.expand = 1; f.earlyExpand = 1; }
+    else f.advance = 1;
+  }
+  // Contexto económico: vender con ratio alto es la jugada de escasez.
+  if ((eco.bankWoodRate || 0) >= 3 && r.kind === 'bank' && d.give === 'wood') f.bankSellWood = 1.5;
+  if ((eco.bankFoodRate || 0) >= 3 && r.kind === 'bank' && d.give === 'food') f.bankSellFood = 1.5;
+  return f;
+}
+
+async function loadHumanRows() {
+  const fileArg = args.find(a => a.startsWith('--human-file='));
+  if (fileArg) {
+    try {
+      const rows = JSON.parse(fs.readFileSync(fileArg.split('=')[1], 'utf8'));
+      return Array.isArray(rows) ? rows : [];
+    } catch (e) {
+      console.error('[train] --human-file ilegible:', e.message);
+      return null;
+    }
+  }
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!key) {
+    console.error('[train] --human sin SUPABASE_SERVICE_ROLE_KEY en el entorno: ' +
+      'no puedo leer hf_learn_rows. Sigo solo con auto-juego.');
+    return null;
+  }
+  const base = (process.env.SUPABASE_URL || 'https://wwafeitljxnlvmjtwsjz.supabase.co').replace(/\/$/, '');
+  const url = base + '/rest/v1/hf_learn_rows?human=eq.true&won=not.is.null' +
+    '&select=game_id,turn,seat,kind,detail,eco,won&order=created_at.asc&limit=50000';
+  try {
+    const res = await fetch(url, { headers: { apikey: key, Authorization: 'Bearer ' + key } });
+    if (!res.ok) {
+      console.error(`[train] --human: Supabase respondió ${res.status} al leer hf_learn_rows` +
+        (res.status === 404 ? ' (¿falta aplicar supabase/hf_learn_rows.sql?)' : '') +
+        '. Sigo solo con auto-juego.');
+      return null;
+    }
+    return await res.json();
+  } catch (e) {
+    console.error('[train] --human: error de red leyendo hf_learn_rows:', e.message,
+      'Sigo solo con auto-juego.');
+    return null;
+  }
+}
+
+// Devuelve grupos {avg, sign, n}: rasgos medios de cada partida humana
+// ganada (sign +1, imitar) o perdida (sign -1, alejarse).
+function humanGroups(rows) {
+  const groups = new Map();
+  for (const r of rows || []) {
+    if (r.won !== true && r.won !== false) continue;
+    const id = (r.game_id || r.game || '?') + '|' + (r.won ? 'W' : 'L');
+    if (!groups.has(id)) groups.set(id, { sum: Object.fromEntries(FEATURES.map(k => [k, 0])), n: 0, sign: r.won ? 1 : -1 });
+    const g = groups.get(id), f = rowFeatures(r);
+    for (const k of FEATURES) g.sum[k] += f[k] || 0;
+    g.n++;
+  }
+  return [...groups.values()].filter(g => g.n > 0)
+    .map(g => ({ avg: Object.fromEntries(FEATURES.map(k => [k, g.sum[k] / g.n])), sign: g.sign, n: g.n }));
+}
+
+let human = [];
+if (HUMAN) {
+  const rows = await loadHumanRows();
+  if (rows) {
+    human = humanGroups(rows);
+    const wins = human.filter(g => g.sign > 0).length;
+    console.log(`[train] partidas humanas: ${rows.length} filas, ${human.length} grupos ` +
+      `(${wins} ganadas a imitar, ${human.length - wins} perdidas a evitar), peso x${HUMAN_LR}`);
+    if (!rows.length) console.log('[train] aún no hay filas humanas: juega una partida terminada con el SQL aplicado y vuelve.');
+  }
+}
+
 /* 2-4. Generaciones: imitación del ganador + mutación + puerta */
 let champion = champion0();
 const weightsPath = path.join(ROOT, 'ai_weights.json');
@@ -235,6 +341,10 @@ for (let gen = 1; gen <= GENERATIONS; gen++) {
       for (const k of FEATURES) candidate[k] = (candidate[k]||0) + sign * avg[k] * 2;
     };
     apply(recA, wA); apply(recB, wB);
+  }
+  // Imitación humana: el ganador humano manda más que el auto-juego.
+  for (const g of human) {
+    for (const k of FEATURES) candidate[k] = (candidate[k]||0) + g.sign * g.avg[k] * HUMAN_LR;
   }
   // Mutación pequeña para explorar patrones nuevos
   for (const k of FEATURES) candidate[k] = (candidate[k]||0) + (rand() - 0.5) * 4;

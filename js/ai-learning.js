@@ -963,9 +963,9 @@
         if (!p) continue;
         const rate = effectiveRate(p.wins || 0, p.losses || 0, p.credit || 0, p.samples || 0, lv.min);
         if (rate == null) continue;
-        return 1 + (rateToBias(rate) - 1) * lv.w;
+        return (1 + (rateToBias(rate) - 1) * lv.w) * weightFactor(featureFor(g, kindName, extra1));
       }
-      return 1.0;
+      return weightFactor(featureFor(g, kindName, extra1));
     },
 
     getRecommendations: function (g, f, kindFilter, limit) {
@@ -1068,7 +1068,7 @@
       if (!this.enabled) return 1.0;
       const store = loadPatterns();
       const sg = sigsFor(g, f);
-      return this.actionRate(store.patterns || {}, sg.coarse, sg.ph, 'rec:', sg);
+      return this.actionRate(store.patterns || {}, sg.coarse, sg.ph, 'rec:', sg) * weightFactor('recruit');
     },
 
     getBuildBias: function (g, f, buildingType) {
@@ -1081,15 +1081,20 @@
       const name = typeof buildingType === 'number' ? bname(buildingType) : map[buildingType];
       if (!name) return 1.0;
       const sg = sigsFor(g, f);
-      return this.actionRate(store.patterns || {}, sg.coarse, sg.ph, 'bld:' + name + ':', sg);
+      return this.actionRate(store.patterns || {}, sg.coarse, sg.ph, 'bld:' + name + ':', sg) * weightFactor(name === 'city' ? 'buildCity' : 'buildTown');
     },
 
     getLoanBias: function (g, f) {
       if (!this.enabled) return 1.0;
       const store = loadPatterns();
       const sg = sigsFor(g, f);
-      return this.actionRate(store.patterns || {}, sg.coarse, sg.ph, 'loan', sg);
+      return this.actionRate(store.patterns || {}, sg.coarse, sg.ph, 'loan', sg) * weightFactor('loan');
     },
+
+    // Pesos de política (ai_weights.json): carga manual para pruebas/Node.
+    setWeights: function (data) { return setWeights(data); },
+    weights: function () { return policyWeights ? Object.assign({}, policyWeights) : null; },
+    weightFactor: function (feature) { return weightFactor(feature); },
 
     importPatterns: function (data) {
       if (!data || data.v !== 4 || data.model !== MODEL || !data.patterns) return false;
@@ -1099,6 +1104,76 @@
       return true;
     }
   };
+
+  /* =====================================================================
+     2b. Pesos de política entrenados (ai_weights.json)
+     ---------------------------------------------------------------------
+     tools/train-loop.mjs entrena una política lineal (auto-juego + partidas
+     humanas) y escribe ai_weights.json tras superar la puerta de calidad.
+     Hasta ahora el juego no lo cargaba: entrenar no cambiaba al rival.
+     Aquí se carga y sesga las decisiones: cada peso se compara con su
+     valor de partida (champion0 del train-loop) y la desviación se
+     convierte en un factor multiplicativo acotado [0.5, 2]. Si el archivo
+     falta o está corrupto, factor 1: la IA usa sus reglas base.
+     ===================================================================== */
+  const WEIGHT_DEFAULTS = {
+    attackCity: 100, attackUnit: 60, expand: 30, advance: 20, garrison: 50,
+    recruit: 25, buildTown: 35, buildCity: 45, fuse: 5, retreat: -10,
+    endTurn: 0, bankSellWood: 40, bankSellFood: 30, bankBuyWood: 20,
+    bankBuyFood: 15, loan: 25, chop: 35, earlyExpand: 20, lateAttack: 20,
+    earlyEconomy: 15
+  };
+  let policyWeights = null;
+
+  const setWeights = data => {
+    const w = data && typeof data === 'object'
+      ? (data.weights && typeof data.weights === 'object' ? data.weights : data)
+      : null;
+    if (!w) return false;
+    const clean = {};
+    for (const k in WEIGHT_DEFAULTS) {
+      if (typeof w[k] === 'number' && isFinite(w[k])) clean[k] = w[k];
+    }
+    if (!Object.keys(clean).length) return false;
+    policyWeights = clean;
+    return true;
+  };
+
+  // Factor para un rasgo: 1 si no hay pesos o el peso es el de partida.
+  const weightFactor = feature => {
+    if (!policyWeights || policyWeights[feature] == null) return 1.0;
+    const dev = (policyWeights[feature] - (WEIGHT_DEFAULTS[feature] || 0)) / 100;
+    return Math.max(0.5, Math.min(2.0, 1 + dev));
+  };
+
+  // Qué rasgo de la política corresponde a la acción que puntúa la IA.
+  const featureFor = (g, kindName, extra1) => {
+    const turn = (g && g.turn) || 1;
+    if (kindName === 'recruit') return 'recruit';
+    if (kindName === 'loan') return 'loan';
+    if (kindName === 'bank') return 'bankBuyWood';
+    if (kindName === 'build') return 'buildTown';
+    if (kindName === 'move') {
+      if (extra1 === 'atk' || extra1 === 'shoot' || extra1 === 'siege' || extra1 === 'raid') {
+        return turn > 15 ? 'lateAttack' : 'attackUnit';
+      }
+      if (extra1 === 'chop') return 'chop';
+      if (extra1 === 'fuse') return 'fuse';
+      return turn <= 10 ? 'earlyExpand' : 'expand';
+    }
+    return null;
+  };
+
+  const loadWeights = () => {
+    try {
+      if (typeof G.fetch !== 'function' || typeof G.location === 'undefined') return;
+      G.fetch('ai_weights.json', { cache: 'no-store' })
+        .then(r => (r && r.ok ? r.json() : null))
+        .then(data => { if (data) setWeights(data); })
+        .catch(() => { /* sin pesos: reglas base */ });
+    } catch (e) { /* nunca romper el arranque */ }
+  };
+  loadWeights();
 
   /* =====================================================================
      3. Carga del paquete entrenado (ai_patterns_v4.json)
