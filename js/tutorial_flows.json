@@ -402,7 +402,7 @@
     {
       "codigo_flujo": "FLW-01",
       "dominio": "reclutamiento",
-      "prioridad": 1,
+      "prioridad": 8,
       "solo_ui": true,
       "mensaje_jugador": "Recluta una nueva Infantería en una casilla propia.",
       "mensaje_key": "tutorial.flw01",
@@ -443,7 +443,7 @@
     {
       "codigo_flujo": "FLW-02",
       "dominio": "movimiento",
-      "prioridad": 2,
+      "prioridad": 9,
       "solo_ui": true,
       "mensaje_jugador": "Mueve tu unidad a una casilla de trigo.",
       "mensaje_key": "tutorial.flw02",
@@ -496,7 +496,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Recluta otra Infantería en una casilla propia.",
       "mensaje_key": "tutorial.flw03",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "recursos_suficientes_para_infanteria",
@@ -541,7 +541,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Mueve la nueva Infantería a una casilla de trigo.",
       "mensaje_key": "tutorial.flw04",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "unidad_seleccionada_y_puede_mover",
@@ -590,7 +590,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Recluta otra Infantería en una casilla propia.",
       "mensaje_key": "tutorial.flw05",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "recursos_suficientes_para_infanteria",
@@ -631,7 +631,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Mueve la nueva Infantería a una casilla de trigo.",
       "mensaje_key": "tutorial.flw06",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "unidad_seleccionada_y_puede_mover",
@@ -680,7 +680,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Recluta otra Infantería en una casilla propia.",
       "mensaje_key": "tutorial.flw07",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "recursos_suficientes_para_infanteria",
@@ -721,7 +721,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Mueve la nueva Infantería a una casilla de trigo.",
       "mensaje_key": "tutorial.flw08",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "unidad_seleccionada_y_puede_mover",
@@ -770,7 +770,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Recluta otra Infantería en una casilla propia.",
       "mensaje_key": "tutorial.flw09",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "recursos_suficientes_para_infanteria",
@@ -811,7 +811,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Mueve la nueva Infantería a una casilla de trigo.",
       "mensaje_key": "tutorial.flw10",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "unidad_seleccionada_y_puede_mover",
@@ -860,7 +860,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Recluta otra Infantería en una casilla propia.",
       "mensaje_key": "tutorial.flw11",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "recursos_suficientes_para_infanteria",
@@ -897,7 +897,7 @@
     {
       "codigo_flujo": "FLW-12",
       "dominio": "movimiento",
-      "prioridad": 12,
+      "prioridad": 10,
       "solo_ui": true,
       "mensaje_jugador": "Mueve la nueva Infantería a una casilla de madera.",
       "mensaje_key": "tutorial.flw12",
@@ -950,7 +950,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Recluta otra Infantería en una casilla propia.",
       "mensaje_key": "tutorial.flw13",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "recursos_suficientes_para_infanteria",
@@ -987,7 +987,7 @@
     {
       "codigo_flujo": "FLW-14",
       "dominio": "movimiento",
-      "prioridad": 14,
+      "prioridad": 11,
       "solo_ui": true,
       "mensaje_jugador": "Mueve la nueva Infantería a una casilla de oro.",
       "mensaje_key": "tutorial.flw14",
@@ -1040,7 +1040,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Recluta otra Infantería en una casilla propia.",
       "mensaje_key": "tutorial.flw15",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "recursos_suficientes_para_infanteria",
@@ -1081,7 +1081,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Mueve la nueva Infantería a una casilla de madera.",
       "mensaje_key": "tutorial.flw16",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "unidad_seleccionada_y_puede_mover",
@@ -1130,7 +1130,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Recluta otra Infantería en una casilla propia.",
       "mensaje_key": "tutorial.flw17",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "recursos_suficientes_para_infanteria",
@@ -1171,7 +1171,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Mueve la nueva Infantería a una casilla de madera.",
       "mensaje_key": "tutorial.flw18",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "unidad_seleccionada_y_puede_mover",
@@ -1220,7 +1220,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Recluta otra Infantería en una casilla propia.",
       "mensaje_key": "tutorial.flw19",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "recursos_suficientes_para_infanteria",
@@ -1261,7 +1261,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Mueve la nueva Infantería a una casilla de madera.",
       "mensaje_key": "tutorial.flw20",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "unidad_seleccionada_y_puede_mover",
@@ -1310,7 +1310,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Recluta otra Infantería en una casilla propia.",
       "mensaje_key": "tutorial.flw21",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "recursos_suficientes_para_infanteria",
@@ -1351,7 +1351,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Mueve la nueva Infantería a una casilla de madera.",
       "mensaje_key": "tutorial.flw22",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "unidad_seleccionada_y_puede_mover",
@@ -1400,7 +1400,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Recluta otra Infantería en una casilla propia.",
       "mensaje_key": "tutorial.flw23",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "recursos_suficientes_para_infanteria",
@@ -1441,7 +1441,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Mueve la nueva Infantería a una casilla de oro.",
       "mensaje_key": "tutorial.flw24",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "unidad_seleccionada_y_puede_mover",
@@ -1490,7 +1490,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Recluta otra Infantería en una casilla propia.",
       "mensaje_key": "tutorial.flw25",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "recursos_suficientes_para_infanteria",
@@ -1531,7 +1531,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Mueve la nueva Infantería a una casilla de madera.",
       "mensaje_key": "tutorial.flw26",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "unidad_seleccionada_y_puede_mover",
@@ -1580,7 +1580,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Déficit de trigo: revisa intercambio en banca",
       "mensaje_key": "tutorial.flw27",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "deficit_trigo_en_provincia",
@@ -1623,7 +1623,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Déficit de oro: revisa intercambio en banca",
       "mensaje_key": "tutorial.flw28",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "deficit_oro_en_provincia",
@@ -1666,7 +1666,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Déficit de madera: revisa intercambio en banca",
       "mensaje_key": "tutorial.flw29",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "deficit_madera_en_provincia",
@@ -1705,7 +1705,7 @@
     {
       "codigo_flujo": "FLW-30",
       "dominio": "puertos",
-      "prioridad": 30,
+      "prioridad": 20,
       "solo_ui": true,
       "mensaje_jugador": "Barco enemigo visible cerca de tus aguas",
       "mensaje_key": "tutorial.flw30",
@@ -1746,7 +1746,7 @@
     {
       "codigo_flujo": "FLW-31",
       "dominio": "puertos",
-      "prioridad": 31,
+      "prioridad": 21,
       "solo_ui": true,
       "mensaje_jugador": "Costa propia sin cobertura naval",
       "mensaje_key": "tutorial.flw31",
@@ -1787,7 +1787,7 @@
     {
       "codigo_flujo": "FLW-32",
       "dominio": "combate",
-      "prioridad": 32,
+      "prioridad": 5,
       "solo_ui": true,
       "mensaje_jugador": "Unidad enemiga en rango de ataque",
       "mensaje_key": "tutorial.flw32",
@@ -1836,7 +1836,7 @@
     {
       "codigo_flujo": "FLW-33",
       "dominio": "combate",
-      "prioridad": 33,
+      "prioridad": 2,
       "solo_ui": true,
       "mensaje_jugador": "Puedes eliminar al objetivo con este ataque",
       "mensaje_key": "tutorial.flw33",
@@ -1889,7 +1889,7 @@
     {
       "codigo_flujo": "FLW-34",
       "dominio": "combate",
-      "prioridad": 34,
+      "prioridad": 4,
       "solo_ui": true,
       "mensaje_jugador": "Unidad aliada puede apoyar el ataque",
       "mensaje_key": "tutorial.flw34",
@@ -1949,7 +1949,7 @@
     {
       "codigo_flujo": "FLW-35",
       "dominio": "combate",
-      "prioridad": 35,
+      "prioridad": 3,
       "solo_ui": true,
       "mensaje_jugador": "Prioriza eliminar unidades de asedio o a distancia enemigas",
       "mensaje_key": "tutorial.flw35",
@@ -2006,7 +2006,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Tu unidad tiene bono de terreno: posición ventajosa",
       "mensaje_key": "tutorial.flw36",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "unidad_seleccionada_y_puede_mover",
@@ -2043,7 +2043,7 @@
     {
       "codigo_flujo": "FLW-37",
       "dominio": "combate",
-      "prioridad": 37,
+      "prioridad": 18,
       "solo_ui": true,
       "mensaje_jugador": "Enemigo ocupa tu recurso: considera recuperarlo",
       "mensaje_key": "tutorial.flw37",
@@ -2088,7 +2088,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Unidad defendiendo posición clave",
       "mensaje_key": "tutorial.flw38",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "unidad_defensora_en_casilla_clave",
@@ -2121,7 +2121,7 @@
     {
       "codigo_flujo": "FLW-39",
       "dominio": "veteranía",
-      "prioridad": 39,
+      "prioridad": 19,
       "solo_ui": true,
       "mensaje_jugador": "Unidad veterana lista para evolucionar",
       "mensaje_key": "tutorial.flw39",
@@ -2158,7 +2158,7 @@
     {
       "codigo_flujo": "FLW-40",
       "dominio": "construccion",
-      "prioridad": 40,
+      "prioridad": 13,
       "solo_ui": true,
       "mensaje_jugador": "Puedes fundar una ciudad: hay recursos y casilla válida",
       "mensaje_key": "tutorial.flw40",
@@ -2199,7 +2199,7 @@
     {
       "codigo_flujo": "FLW-41",
       "dominio": "construccion",
-      "prioridad": 41,
+      "prioridad": 14,
       "solo_ui": true,
       "mensaje_jugador": "Puedes construir un bastión para defender la frontera",
       "mensaje_key": "tutorial.flw41",
@@ -2240,7 +2240,7 @@
     {
       "codigo_flujo": "FLW-42",
       "dominio": "construccion",
-      "prioridad": 42,
+      "prioridad": 15,
       "solo_ui": true,
       "mensaje_jugador": "Recurso propio sin camino: conéctalo para mejorar producción",
       "mensaje_key": "tutorial.flw42",
@@ -2281,7 +2281,7 @@
     {
       "codigo_flujo": "FLW-43",
       "dominio": "construccion",
-      "prioridad": 43,
+      "prioridad": 16,
       "solo_ui": true,
       "mensaje_jugador": "Árbol bloqueando tu recurso: desbóscalo para acceder",
       "mensaje_key": "tutorial.flw43",
@@ -2322,7 +2322,7 @@
     {
       "codigo_flujo": "FLW-44",
       "dominio": "movimiento",
-      "prioridad": 44,
+      "prioridad": 17,
       "solo_ui": true,
       "mensaje_jugador": "Unidad bloqueando el frente: muévela para liberar el paso",
       "mensaje_key": "tutorial.flw44",
@@ -2367,7 +2367,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Hay niebla cercana: explora para revelar el mapa",
       "mensaje_key": "tutorial.flw45",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "casilla_en_niebla",
@@ -2404,7 +2404,7 @@
     {
       "codigo_flujo": "FLW-46",
       "dominio": "movimiento",
-      "prioridad": 46,
+      "prioridad": 1,
       "solo_ui": true,
       "mensaje_jugador": "Unidad en zona de peligro: muévela a posición segura",
       "mensaje_key": "tutorial.flw46",
@@ -2449,7 +2449,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Sin acciones útiles pendientes: finaliza turno",
       "mensaje_key": "tutorial.flw99",
-      "activa": true,
+      "activa": false,
       "condiciones": [],
       "acciones": [
         {
@@ -2465,7 +2465,7 @@
     {
       "codigo_flujo": "FLW-47",
       "dominio": "banca",
-      "prioridad": 0,
+      "prioridad": 6,
       "solo_ui": true,
       "mensaje_jugador": "Crisis: produces 💰+{ingreso_oro} y 🪵+0, la banca ni cotiza tu madera. Lo escaso se vende caro: toma la casilla 🪵 marcada.",
       "mensaje_key": "tutorial.flw47",
@@ -2507,7 +2507,7 @@
     {
       "codigo_flujo": "FLW-48",
       "dominio": "banca",
-      "prioridad": 0,
+      "prioridad": 7,
       "solo_ui": true,
       "mensaje_jugador": "La madera escasa se vende cara: 1🪵→{ratio_madera}💰. Toca tu capital → 🏦 Banca y vende {vende_madera}🪵 por {recibe_oro}💰.",
       "mensaje_key": "tutorial.flw48",
@@ -2549,7 +2549,7 @@
     {
       "codigo_flujo": "FLW-49",
       "dominio": "banca",
-      "prioridad": 26,
+      "prioridad": 12,
       "solo_ui": true,
       "mensaje_jugador": "Oro bajo ({oro_stock}💰). En la banca de tu capital, el empréstito da +{prestamo_importe}💰 ahora y cuesta {prestamo_coste_turno}/turno durante {prestamo_turnos} turnos: deuda para crecer, no dinero gratis.",
       "mensaje_key": "tutorial.flw49",

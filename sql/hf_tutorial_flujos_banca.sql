@@ -54,3 +54,17 @@ JOIN hf_tutorial_flujos f ON f.codigo_flujo = v.flujo
 JOIN hf_tutorial_acciones a ON a.codigo = v.accion
 ON CONFLICT (flujo_id, orden) DO UPDATE
   SET accion_id = EXCLUDED.accion_id, accion_parametros = EXCLUDED.accion_parametros;
+
+-- Poda anti-agobio: duplicados y ruido permanente desactivados;
+-- prioridades por importancia (peligro/combate > banca > reclutar/mover).
+UPDATE hf_tutorial_flujos SET activa = FALSE WHERE codigo_flujo IN
+  ('FLW-03','FLW-04','FLW-05','FLW-06','FLW-07','FLW-08','FLW-09','FLW-10',
+   'FLW-11','FLW-13','FLW-15','FLW-16','FLW-17','FLW-18','FLW-19','FLW-20',
+   'FLW-21','FLW-22','FLW-23','FLW-24','FLW-25','FLW-26','FLW-27','FLW-28',
+   'FLW-29','FLW-36','FLW-38','FLW-45','FLW-99');
+UPDATE hf_tutorial_flujos SET prioridad = v.p FROM (VALUES
+  ('FLW-46',1),('FLW-33',2),('FLW-35',3),('FLW-34',4),('FLW-32',5),
+  ('FLW-47',6),('FLW-48',7),('FLW-01',8),('FLW-02',9),('FLW-12',10),
+  ('FLW-14',11),('FLW-49',12),('FLW-40',13),('FLW-41',14),('FLW-42',15),
+  ('FLW-43',16),('FLW-44',17),('FLW-37',18),('FLW-39',19),('FLW-30',20),
+  ('FLW-31',21)) AS v(codigo, p) WHERE codigo_flujo = v.codigo;
