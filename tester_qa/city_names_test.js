@@ -131,6 +131,7 @@ function baseGame() {
   ok(/10 madera/.test(msg), 'el aviso usa el recurso en español');
 
   HF.syncCaravans(g);
+  g.turn++; // syncCaravans es idempotente por turno: la urca avanza al siguiente
   HF.syncCaravans(g);
   const delivered = (g.events.filter(e => /Carga entregada/.test(e.txt)).slice(-1)[0] || {}).txt || '';
   ok(/Carga entregada en Tarraco/.test(delivered), `la entrega nombra la ciudad (${delivered})`);

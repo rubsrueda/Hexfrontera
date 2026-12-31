@@ -208,22 +208,83 @@ function roadLine(g, q0, r0, r1) {
   ok(shipRes.ok && shipRes.loot === 22, `el barco saquea la urca (${shipRes.loot})`);
   ok(g.f[1].stock[0].gold === 22, 'el botín naval llega al atacante');
 
-  // --- 12. La infantería no alcanza el mar; el arquero sí desde la costa ---
-  g = seaGame();
-  const urca2 = g.caravans.find(c => c.kind === 'sea' && c.owner === 0);
-  urca2.gold = 9;
-  const u2Cell = urca2.path[urca2.pos];
-  const shore = g._grid.nb[u2Cell].find(j => g.cells[j].t !== T.MAR && g.cells[j].t !== T.RIO);
-  g.cells[shore].o = 1; g.cells[shore].comp = 0;
-  g.cells[shore].u = { type: 'INF', tier: 1, owner: 1, mv: 1, at: 1 };
-  g.cur = 1;
-  ok(!raidIn(HF.options(g, shore), u2Cell), 'la infantería no recibe la opción sobre una urca');
-  const badSea = HF.raidCaravan(g, shore, u2Cell);
-  ok(!badSea.ok && /mar/.test(badSea.msg), 'el motor explica que la infantería no alcanza el mar');
-  g.cells[shore].u = { type: 'ARC', tier: 1, owner: 1, mv: 1, at: 1 };
-  ok(!!raidIn(HF.options(g, shore), u2Cell), 'el arquero hostiga la urca desde la costa');
-  const arcRes = HF.act(g, shore, u2Cell, 'raid');
-  ok(arcRes.ok && arcRes.loot === 9, `el arquero saquea la urca (${arcRes.loot})`);
+  // --- 12. Urcas: INF/ENG cuerpo a cuerpo costero; CAB a su alcance real ---
+  // Verdad del motor (tradeStrikeRange, decisión de Ruben: el cuerpo a cuerpo
+  // costero está bien): INF y ENG llegan a 1 y solo contra urcas pegadas a la
+  // costa lanzando desde una casilla que toque agua; CAB llega a 2 (3 con
+  // guerra móvil) sin puerta costera, también desde el interior; ARC dispara
+  // a 2 (3 desde colina) y SIE a 2. mv=0 aísla el alcance del arma: acercarse
+  // con la marcha ya se probó en el §10. Cada caso parte de una urca nueva,
+  // porque la saqueada desaparece.
+  function seaRaider(type, dist, opts) {
+    opts = opts || {};
+    const gg = seaGame();
+    if (opts.tags) gg.f[1].tags = opts.tags;
+    const urca = gg.caravans.find(c => c.kind === 'sea' && c.owner === 0);
+    urca.gold = 9;
+    const cellId = urca.path[urca.pos];
+    const target = gg.cells[cellId];
+    const coastal = c => gg._grid.nb[c.i].some(j => gg.cells[j].t === T.MAR || gg.cells[j].t === T.RIO);
+    const cand = gg.cells
+      .filter(c => c && !c.u && c.t !== T.MAR && c.t !== T.RIO && HF.hexDist(c, target) === dist)
+      // a distancia >1 se prefiere el interior (sin agua vecina): si aun así
+      // hay asalto, no es la puerta costera quien lo permite
+      .sort((a, b) => (coastal(a) ? 1 : 0) - (coastal(b) ? 1 : 0) || a.i - b.i);
+    const from = cand[0];
+    if (opts.hill) from.t = T.COLINA;
+    from.o = 1; from.comp = 0;
+    from.u = { type, tier: 1, owner: 1, mv: 0, at: 1 };
+    gg.cur = 1;
+    return { g: gg, urca, cellId, from: from.i, coastal: coastal(from) };
+  }
+
+  // INF pegada a la costa: ve el asalto y saquea la urca cuerpo a cuerpo.
+  s = seaRaider('INF', 1);
+  ok(s.coastal && !!raidIn(HF.options(s.g, s.from), s.cellId), 'la infantería en la costa recibe la opción sobre la urca');
+  res = HF.act(s.g, s.from, s.cellId, 'raid');
+  ok(res.ok && res.loot === 9, `la infantería saquea la urca desde la costa (${res.loot})`);
+  ok(s.g.f[1].stock[0].gold === 9 && !s.g.caravans.some(k => k === s.urca), 'el botín de la urca va a la infantería y la urca desaparece');
+
+  // ENG igual: su atkRange es 0, pero el asalto comercial le da alcance 1.
+  s = seaRaider('ENG', 1);
+  ok(s.coastal && !!raidIn(HF.options(s.g, s.from), s.cellId), 'el ingeniero en la costa recibe la opción sobre la urca');
+  res = HF.act(s.g, s.from, s.cellId, 'raid');
+  ok(res.ok && res.loot === 9, `el ingeniero saquea la urca desde la costa (${res.loot})`);
+
+  // INF/ENG desde el interior a distancia 2: sin opción y el motor lo explica.
+  for (const type of ['INF', 'ENG']) {
+    s = seaRaider(type, 2);
+    ok(!s.coastal && !raidIn(HF.options(s.g, s.from), s.cellId), `${type} desde el interior no recibe la opción sobre la urca`);
+    const badSea = HF.raidCaravan(s.g, s.from, s.cellId);
+    ok(!badSea.ok && /mar/.test(badSea.msg), `el motor explica que ${type} no alcanza el mar desde el interior`);
+    ok(s.g.caravans.some(k => k === s.urca) && s.g.f[1].stock[0].gold === 0, `la urca sigue a flote tras el intento de ${type}`);
+  }
+
+  // ARC/SIE hostigan a 2 desde el interior; ARC a 3 solo desde colina.
+  s = seaRaider('ARC', 2);
+  ok(!s.coastal && !!raidIn(HF.options(s.g, s.from), s.cellId), 'el arquero hostiga la urca a distancia 2 desde el interior');
+  res = HF.act(s.g, s.from, s.cellId, 'raid');
+  ok(res.ok && res.loot === 9, `el arquero saquea la urca (${res.loot})`);
+  s = seaRaider('ARC', 3);
+  ok(!raidIn(HF.options(s.g, s.from), s.cellId), 'el arquero en llano no alcanza la urca a distancia 3');
+  s = seaRaider('ARC', 3, { hill: true });
+  ok(!!raidIn(HF.options(s.g, s.from), s.cellId), 'el arquero en colina alcanza la urca a distancia 3');
+  s = seaRaider('SIE', 2);
+  ok(!s.coastal && !!raidIn(HF.options(s.g, s.from), s.cellId), 'el asedio hostiga la urca a distancia 2 desde el interior');
+
+  // CAB: alcance 2 sin puerta costera; 3 solo con guerra móvil.
+  s = seaRaider('CAB', 2);
+  ok(!s.coastal && !!raidIn(HF.options(s.g, s.from), s.cellId), 'la caballería asalta la urca a distancia 2 desde el interior');
+  res = HF.act(s.g, s.from, s.cellId, 'raid');
+  ok(res.ok && res.loot === 9, `la caballería saquea la urca a distancia 2 (${res.loot})`);
+  s = seaRaider('CAB', 3);
+  ok(!raidIn(HF.options(s.g, s.from), s.cellId), 'la caballería sin guerra móvil no alcanza la urca a distancia 3');
+  const cabFar = HF.raidCaravan(s.g, s.from, s.cellId);
+  ok(!cabFar.ok && /alcance/.test(cabFar.msg), 'el motor explica que la urca queda fuera del alcance de la caballería');
+  s = seaRaider('CAB', 3, { tags: ['TACTIC_MOBILE_WAR'] });
+  ok(!!raidIn(HF.options(s.g, s.from), s.cellId), 'la caballería con guerra móvil asalta la urca a distancia 3');
+  res = HF.act(s.g, s.from, s.cellId, 'raid');
+  ok(res.ok && res.loot === 9, `la caballería con guerra móvil saquea la urca a distancia 3 (${res.loot})`);
 
   // --- 13. Una unidad enemiga protege el comercio ---
   g = makeGame();

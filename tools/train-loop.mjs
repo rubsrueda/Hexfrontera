@@ -222,6 +222,9 @@ function rowFeatures(r) {
   if (r.kind === 'recruit') f.recruit = 1;
   else if (r.kind === 'build') f[d.building === 5 ? 'buildCity' : 'buildTown'] = 1; // HF.B.CIUDAD=5
   else if (r.kind === 'loan') { f.loan = 1; if (turn <= 10) f.earlyEconomy = 1; }
+  // Pedir un préstamo diplomático es la misma decisión económica que el
+  // préstamo de la banca: endeudarse para seguir jugando.
+  else if (r.kind === 'diplomacy' && d.op === 'requestLoan') { f.loan = 1; if (turn <= 10) f.earlyEconomy = 1; }
   else if (r.kind === 'bank') {
     if (d.give === 'wood') f.bankSellWood = 1;
     else if (d.give === 'food') f.bankSellFood = 1;

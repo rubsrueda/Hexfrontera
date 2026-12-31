@@ -412,10 +412,34 @@
     if (g.diplomacyLog.length > 40) g.diplomacyLog.splice(0, g.diplomacyLog.length - 40);
   }
 
+  // Registro en el replayLog (tipo 14): toda decisión diplomática que muta
+  // el estado —y en especial la tesorería: principal de un préstamo del
+  // mercado, penalidad de ruptura, rutas comerciales que transfieren cada
+  // ronda— viaja en la repetición y se reaplica con la misma API. Antes el
+  // mercado firmaba un loan_contract al cerrar la ronda sin registrarlo:
+  // la repetición no movía ese oro y la banca posterior de la IA fallaba
+  // por falta de fondos que en la partida real sí tenía (seed 42, T7:
+  // humano 64→24 prestando 40; en replay seguía con 64 y la IA sin oro).
+  // Las consecuencias deterministas (pagos en startTurn, transferencias
+  // comerciales en roundEnd, expiraciones) NO se registran: corren igual
+  // en la repetición una vez reproducido el tratado.
+  function logReplay(g, entry) {
+    if (g && g.replayLog && !g.noReplay) g.replayLog.push(entry);
+  }
+  function cloneTerms(terms) {
+    if (!isObj(terms)) return null;
+    try { return JSON.parse(JSON.stringify(terms)); } catch (e) { return null; }
+  }
+
   // Un fallo diplomático nunca debe detener una partida: se registra una vez por
   // mensaje y se sigue jugando. La UI puede consultar HF.dipFaults().
-  function dipError(kind, e) {
+  // `g` opcional: si se pasa la partida, el fallo también mueve g.aiFaults.
+  // Es el ÚNICO punto que incrementa ese contador cuando la diplomacia está
+  // cargada (antes unos caminos lo movían y otros solo registraban aquí, así
+  // que un fallo diplomático podía no contar nunca en g.aiFaults).
+  function dipError(kind, e, g) {
     const msg = (e && e.message) ? e.message : String(e);
+    if (g && typeof g === 'object') g.aiFaults = (g.aiFaults || 0) + 1;
     HF._dipFaults = HF._dipFaults || {};
     if (!HF._dipFaults[msg]) {
       HF._dipFaults[msg] = 1;
@@ -556,6 +580,7 @@
       // diplomacia no tenía ningún efecto en la partida).
       let status = STATUS.NEGOTIATING;
       if (!t.human) status = HF.Diplomacy._resolveProposal(g, treaty, tid);
+      logReplay(g, [14, 'propose', pid, tid, type, cloneTerms(opts)]);
       return {
         success: true,
         treatyId: treaty.id,
@@ -603,13 +628,16 @@
           }
         }
         t.negotiationLog.push({ turn: g.turn, proposer: rid, terms: Object.assign({}, counterTerms || {}), accepted: false });
+        logReplay(g, [14, 'respond', t.id, rid, 'counter', cloneTerms(counterTerms)]);
         return { success: true, status: STATUS.NEGOTIATING };
       }
       if (response === 'accept') {
         const status = HF.Diplomacy._accept(g, t, rid);
+        logReplay(g, [14, 'respond', t.id, rid, 'accept', null]);
         return { success: status === STATUS.ACTIVE, status: status };
       }
       HF.Diplomacy._reject(g, t, rid);
+      logReplay(g, [14, 'respond', t.id, rid, 'reject', null]);
       return { success: true, status: STATUS.REJECTED };
     },
 
@@ -638,7 +666,7 @@
         HF.Diplomacy._reject(g, t, responderId);
         return STATUS.REJECTED;
       } catch (e) {
-        dipError('_resolveProposal', e);
+        dipError('_resolveProposal', e, g);
         return STATUS.NEGOTIATING;
       }
     },
@@ -671,13 +699,13 @@
       t.acceptedTurn = g.turn;
       t.expiryTurn = g.turn + (isNum(t.duration) ? t.duration : 10) - 1;
       t.negotiationLog.push({ turn: g.turn, proposer: responderId, terms: {}, accepted: true });
-      if (t.type === TT.NAP && t.napTerms.borderLock) HF.Diplomacy._applyBorderLock(g, t);
+      if (t.type === TT.NAP && t.napTerms.borderLock) ensureCells(g);
       if (t.type === TT.LOAN) HF.Diplomacy._activateLoan(g, t);
       const [a, b] = t.factions;
       HF.Diplomacy.adjustTrust(g, a, b, 5);
       HF.Diplomacy.adjustTrust(g, b, a, 5);
       logDip(g, { type: 'signed', treaty: t.type, factions: t.factions.slice(), turn: g.turn });
-      if (typeof HF.toast === 'function') {
+      if (typeof HF.toast === 'function' && !g.noReplay) {
         const names = t.factions.map(id => (faction(g, id) && faction(g, id).name) || ('F' + id)).join(' · ');
         if (typeof HF.lang === 'function' ? HF.lang() === 'en' : false) HF.toast('🤝 ' + (TYPE_LABEL[t.type] || t.type) + ' signed: ' + names, 2600);
         else HF.toast('🤝 ' + (TYPE_LABEL[t.type] || t.type) + ' firmado: ' + names, 2600);
@@ -724,7 +752,6 @@
         return { success: false, message: 'Oro insuficiente para pagar la penalidad (' + cost + ')' };
       }
       const other = t.factions.find(id => id !== bid);
-      HF.Diplomacy._removeBorderLock(g, t);
       for (const r of (t.tradeTerms ? t.tradeTerms.routes : [])) r.active = false;
       t.status = STATUS.BROKEN;
       t.brokenBy = bid;
@@ -736,6 +763,8 @@
       }
       logDip(g, { type: 'broken', treaty: t.type, factions: t.factions.slice(), turn: g.turn });
       HF.Diplomacy._detach(g, t);
+      ensureCells(g);
+      logReplay(g, [14, 'break', t.id, bid]);
       return { success: true, message: 'Tratado roto' };
     },
 
@@ -749,7 +778,6 @@
       }
       for (const [t, why] of finish) {
         if (why === 'defaulted') { HF.Diplomacy.enforceDefault(g, t.id); continue; }
-        if (t.type === TT.NAP) HF.Diplomacy._removeBorderLock(g, t);
         if (t.type === TT.TRADE) {
           for (const r of t.tradeTerms.routes) r.active = false;
           for (const fid of t.factions) {
@@ -764,6 +792,9 @@
         logDip(g, { type: why, treaty: t.type, factions: t.factions.slice(), turn: g.turn });
         HF.Diplomacy._detach(g, t);
       }
+      // Fronteras: recomputar desde los PNA que siguen activos (expirar uno
+      // no debe desbloquear una casilla sellada por otro PNA vigente).
+      ensureCells(g);
       // Poda de seguridad: si por cualquier vía se acumulan tratados, se
       // descartan primero los que ya no están activos.
       if (g.treaties.size > MAX_TREATIES_TOTAL) {
@@ -853,35 +884,9 @@
       return { allowed: true, reason: '' };
     },
 
-    _applyBorderLock: function (g, treaty) {
-      if (!treaty.napTerms || !treaty.napTerms.borderLock) return;
-      const [fA, fB] = treaty.factions;
-      for (const c of g.cells) {
-        if (!c || (c.o !== fA && c.o !== fB)) continue;
-        for (const nb of HF.nbs(g, c.i)) {
-          const n = g.cells[nb];
-          if (!n || (n.o !== fA && n.o !== fB) || n.o === c.o) continue;
-          c.borderControl = c.borderControl || { owner: c.o, contestedBy: null, napLocked: false };
-          n.borderControl = n.borderControl || { owner: n.o, contestedBy: null, napLocked: false };
-          c.borderControl.napLocked = true;
-          n.borderControl.napLocked = true;
-        }
-      }
-    },
-
-    _removeBorderLock: function (g, treaty) {
-      if (!treaty.napTerms || !treaty.napTerms.borderLock) return;
-      const [fA, fB] = treaty.factions;
-      for (const c of g.cells) {
-        if (!c || (c.o !== fA && c.o !== fB)) continue;
-        for (const nb of HF.nbs(g, c.i)) {
-          const n = g.cells[nb];
-          if (!n || (n.o !== fA && n.o !== fB) || n.o === c.o) continue;
-          if (c.borderControl) c.borderControl.napLocked = false;
-          if (n.borderControl) n.borderControl.napLocked = false;
-        }
-      }
-    },
+    // (Sin _applyBorderLock/_removeBorderLock: el sellado se recomputa entero
+    // con ensureCells desde los PNA activos; aplicar/quitar por tratado dejaba
+    // fronteras nuevas sin sellar y desbloqueaba casillas de otro PNA.)
 
     // ------------------------------------------------------------------
     // Comercio
@@ -925,7 +930,7 @@
       const toCell = g.cells.find(c => c && c.o === toId(toF) && c.sup && (c.b === HF.B.CIUDAD || c.b === HF.B.PUEBLO));
       if (!fromCell || !toCell) return { success: false, message: 'Origen o destino sin ciudad/pueblo abastecido' };
       let pathResult = null;
-      try { pathResult = HF.Diplomacy.calculateTradeRoute(g, fromCell.i, toCell.i, []); } catch (e) { dipError('calculateTradeRoute', e); }
+      try { pathResult = HF.Diplomacy.calculateTradeRoute(g, fromCell.i, toCell.i, []); } catch (e) { dipError('calculateTradeRoute', e, g); }
       if (!pathResult) return { success: false, message: 'No hay ruta viable' };
       let route = existing;
       if (!route) {
@@ -1165,6 +1170,7 @@
         g.loanMarket.requests = g.loanMarket.requests.slice(-MAX_MARKET_REQUESTS);
       }
       logDip(g, { type: 'loan_request', factions: [f.id], amount: amt, turn: g.turn });
+      logReplay(g, [14, 'requestLoan', f.id, amount, maxRate, purpose, isNum(targetLender) ? targetLender : null]);
       return { success: true, requestId: request.id, message: 'Solicitud de préstamo publicada en el mercado' };
     },
 
@@ -1190,6 +1196,7 @@
       g.loanMarket.offers.push(offer);
       if (g.loanMarket.offers.length > MAX_MARKET_OFFERS * 2) g.loanMarket.offers = g.loanMarket.offers.slice(-MAX_MARKET_OFFERS);
       logDip(g, { type: 'loan_offer', factions: [f.id], amount: amount, turn: g.turn });
+      logReplay(g, [14, 'offerLoan', f.id, maxAmount, baseRate, minCreditScore == null ? null : minCreditScore]);
       return { success: true, offerId: offer.id, message: 'Oferta de préstamo publicada' };
     },
 
@@ -1222,7 +1229,8 @@
         const risk = Math.max(0, (60 - (borrower.economy.creditScore || 70))) / 100;
         const rate = Math.max(cfg.baseInterestRate,
           Math.min(req.maxRate, cfg.maxInterestRate, (offer ? offer.interestRate : cfg.baseInterestRate) + risk * 0.2));
-        const loan = HF.Diplomacy._createLoan(g, lender.id, borrower.id, amount, rate, cfg.termTurns);
+        const loan = HF.Diplomacy._createLoan(g, lender.id, borrower.id, amount, rate, cfg.termTurns,
+          { requestId: req.id, offerId: offer ? offer.id : null });
         if (loan) {
           req.active = false;
           if (offer) offer.active = false;
@@ -1240,7 +1248,44 @@
       return made;
     },
 
-    _createLoan: function (g, lenderId, borrowerId, amount, rate, turns) {
+    // Mantenimiento del mercado sin emparejar: caducidades y limpieza que
+    // processLoanMarket hace al cerrar la ronda. En la repetición el
+    // mercado no se re-ejecuta (la firma viaja como [14,'loan',…]), pero
+    // sin esta limpieza las solicitudes se acumulaban y un requestLoan
+    // posterior fallaba al reproducir por «solicitudes pendientes» que en
+    // la partida real ya habían caducado o sido consumidas.
+    _expireLoanMarket: function (g) {
+      ensure(g);
+      const cfg = g.diplomacyConfig.loans;
+      const ttl = cfg.marketTtl || 6;
+      for (const req of g.loanMarket.requests) {
+        if (!req.active) continue;
+        const borrower = faction(g, req.borrower);
+        if (g.turn - (isNum(req.turn) ? req.turn : g.turn) > ttl ||
+          !borrower || !borrower.alive ||
+          borrower.economy.activeLoans.length >= cfg.maxActiveLoansPerFaction) req.active = false;
+      }
+      for (const off of g.loanMarket.offers) {
+        if (off.active && g.turn - (isNum(off.turn) ? off.turn : g.turn) > ttl) off.active = false;
+      }
+      g.loanMarket.requests = g.loanMarket.requests.filter(r => r.active).slice(-MAX_MARKET_REQUESTS);
+      g.loanMarket.offers = g.loanMarket.offers.filter(o => o.active).slice(-MAX_MARKET_OFFERS);
+    },
+
+    // Consume en la repetición la solicitud/oferta que el mercado
+    // consumió al firmar (ids registrados en la entrada [14,'loan',…];
+    // entradas sin ids: la primera activa del prestatario/prestamista).
+    _consumeMarket: function (g, requestId, offerId, borrowerId, lenderId) {
+      ensure(g);
+      const req = g.loanMarket.requests.find(r => r.active &&
+        (requestId != null ? r.id === requestId : toId(r.borrower) === toId(borrowerId)));
+      if (req) req.active = false;
+      const off = g.loanMarket.offers.find(o => o.active &&
+        (offerId != null ? o.id === offerId : false));
+      if (off) off.active = false;
+    },
+
+    _createLoan: function (g, lenderId, borrowerId, amount, rate, turns, meta) {
       const lender = faction(g, lenderId), borrower = faction(g, borrowerId);
       if (!lender || !borrower) return null;
       if (!HF.Diplomacy._takeGold(g, lender, amount)) return null;
@@ -1273,7 +1318,12 @@
       borrower.treaties.push(t.id);
       HF.Diplomacy._activateLoan(g, t);
       logDip(g, { type: 'loan_signed', factions: t.factions.slice(), amount: amount, turn: g.turn });
-      if (typeof HF.toast === 'function' && (lender.human || borrower.human)) {
+      // La firma del mercado mueve el principal entre tesorerías y el
+      // mercado no se re-ejecuta en la repetición: la firma misma viaja.
+      logReplay(g, [14, 'loan', lenderId, borrowerId, amount, rate, turns,
+        meta && meta.requestId != null ? meta.requestId : null,
+        meta && meta.offerId != null ? meta.offerId : null]);
+      if (typeof HF.toast === 'function' && !g.noReplay && (lender.human || borrower.human)) {
         HF.toast('💰 Préstamo de ' + amount + ' oro: ' + lender.name + ' → ' + borrower.name, 2800);
       }
       return t;

@@ -72,7 +72,7 @@ const sandbox = {
   navigator: { onLine: false, language: 'es' },
   localStorage: null, setTimeout, clearTimeout, setInterval, clearInterval,
   performance: { now: () => Date.now() },
-  confirm: () => false,
+  confirm: () => false, btoa, atob,
   fetch: () => Promise.resolve({ ok: false, status: 0, text: () => Promise.resolve(''), json: () => Promise.resolve({}) })
 };
 sandbox.window = sandbox;

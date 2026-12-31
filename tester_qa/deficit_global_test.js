@@ -15,6 +15,8 @@ const HF = sandbox.HF;
 HF.updateFog = () => { };
 HF.checkEnd = () => { };
 HF.income = () => ({ gold: 0, food: 0, wood: 0 });
+// Esta suite mide el déficit: inflación apagada (la suya es inflation_test.js).
+HF.configInflacion.enabled = false;
 
 const T = HF.T, B = HF.B;
 const fee = HF.CFG.deficit.commission;
@@ -51,7 +53,7 @@ function makeGame() {
   f.stock[main] = { gold: 100, food: 100, wood: 0 };
   f.stock[sec] = { gold: 0, food: 0, wood: 0 };
   HF.syncTotals(f);
-  // Una INF N1 en la capital secundaria: 1 oro + 1 comida de mantenimiento.
+  // Una INF N1 en la capital secundaria: 2 oro + 2 comida de mantenimiento.
   g.cells[Bcol[0].i].u = { type: 'INF', tier: 1, owner: 0, mv: 1, at: 1 };
   return { g, f, main, sec, unit: Bcol[0].i };
 }
@@ -60,7 +62,7 @@ console.log('[secundaria con superávit global]');
 {
   const { g, f, main, sec, unit } = makeGame();
   HF.startTurn(g, f);
-  ok(f.stock[main].gold === 100 - gross(1) && f.stock[main].food === 100 - gross(1), 'la capital paga ' + gross(1) + ' por 1 (1 × ' + (1 + fee) + ' + 1 de comisión)');
+  ok(f.stock[main].gold === 100 - gross(2) && f.stock[main].food === 100 - gross(2), 'la capital paga ' + gross(2) + ' por 2 (2 × ' + (1 + fee) + ' + 1 de comisión)');
   ok(f.stock[sec].gold === 0 && f.stock[sec].food === 0, 'la secundaria paga su mantenimiento y queda a cero');
   ok(g.cells[unit].u && g.cells[unit].u.tier === 1, 'la unidad de la secundaria NO se degrada');
   ok(f.deficit === false, 'no se marca déficit: el superávit global lo cubrió');
@@ -199,7 +201,7 @@ console.log('\n[consumo secuencial 2 N3 + 2 N2]');
   g.cells[sec] && (g.cells[sec].u = null);
   for (const c of g.cells) if (c && c.u) c.u = null;
   const cells = g.cells.filter(c => c && c.o === 0 && c.cap);
-  // 2 N3 + 2 N2 en la capital, comida 0 e ingreso 8.
+  // 2 N3 + 2 N2 en la capital, comida 0 e ingreso 18 (justo para una N3).
   const own = g.cells.filter(c => c && c.o === 0 && c.comp === main).slice(0, 4);
   own[0].u = { type: 'INF', tier: 3, owner: 0, mv: 1, at: 1 };
   own[1].u = { type: 'INF', tier: 3, owner: 0, mv: 1, at: 1 };
@@ -209,12 +211,12 @@ console.log('\n[consumo secuencial 2 N3 + 2 N2]');
   f.stock[sec] = { gold: 0, food: 0, wood: 0 };
   HF.syncTotals(f);
   const realInc = HF.income;
-  HF.income = (gg, ff, k) => k === main ? { gold: 0, food: 8, wood: 0 } : { gold: 0, food: 0, wood: 0 };
+  HF.income = (gg, ff, k) => k === main ? { gold: 0, food: 18, wood: 0 } : { gold: 0, food: 0, wood: 0 };
   g.turn = 12;
   HF.startTurn(g, f);
   HF.income = realInc;
   const tiers = own.map(c => c.u ? 'N' + c.u.tier : '—').join(',');
-  ok(tiers === 'N3,N2,N1,N1', '2 N3 + 2 N2 con 8 comida: N3 paga, la otra N3→N2, las N2→N1 (' + tiers + ')');
+  ok(tiers === 'N3,N2,N1,N1', '2 N3 + 2 N2 con 18 comida: N3 paga, la otra N3→N2, las N2→N1 (' + tiers + ')');
   ok(f.stock[main].food === 0, 'la comida queda en 0');
   ok(f.deficit === true, 'marca déficit');
 }

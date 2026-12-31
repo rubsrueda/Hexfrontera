@@ -205,6 +205,38 @@
     return base ? base + '?r=' + c : '';
   }
 
+  // Reto por enlace: federati.org/?c=TOKEN (10 chars)
+  // spec de semilla (40 bits) + turnos objetivo 1..15 (4 bits) + firma.
+  // Objetivo: conquistar una capital rival en <= turnos.
+  function encodeChallenge(spec, turns) {
+    var payload = pack(spec) * 16 + clamped((Number(turns)|0)-1, 0, 14);
+    var value = payload + signature(payload % Math.pow(2,PAYLOAD_BITS)) * Math.pow(2, 44);
+    var out='';
+    for (var i=0;i<10;i++){ out+=ALPHABET.charAt(value%BASE); value=Math.floor(value/BASE); }
+    return out;
+  }
+  function decodeChallenge(token) {
+    var t=normalize(token); if(t.length!==10) return null;
+    var value=0;
+    for(var i=9;i>=0;i--){var d=ALPHABET.indexOf(t.charAt(i)); if(d<0)return null; value=value*BASE+d;}
+    var payload=value%Math.pow(2,44), sig=Math.floor(value/Math.pow(2,44));
+    if(sig!==signature(payload%Math.pow(2,PAYLOAD_BITS))) return null;
+    var turns=(payload%16)+1, spec=unpack(Math.floor(payload/16));
+    spec.turns=turns; spec.goal={type:'capital', n:turns};
+    return spec;
+  }
+  function challengeUrl(spec, turns){
+    var token=encodeChallenge(spec,turns);
+    if(HF.shareUrl) return HF.shareUrl('c',token);
+    var base=HF.shareBase?HF.shareBase():'';
+    return base?base+'?c='+token:'';
+  }
+  function challengeFromUrl(){
+    var loc=G.location||{}, search=String(loc.search||''), hash=String(loc.hash||'');
+    var m=/[?&](?:c|reto)=([A-Za-z0-9_-]{6,20})/.exec(search)||/^#(?:c|reto)=([A-Za-z0-9_-]{6,20})$/.exec(hash);
+    return m?decodeChallenge(m[1]):null;
+  }
+
   HF.links = {
     ALPHABET: ALPHABET,
     CHARS: CHARS,
@@ -221,6 +253,10 @@
     shortMapUrl: shortMapUrl,
     shortReplayFromUrl: shortReplayFromUrl,
     shortReplayUrl: shortReplayUrl,
-    signature: signature
+    signature: signature,
+    encodeChallenge: encodeChallenge,
+    decodeChallenge: decodeChallenge,
+    challengeUrl: challengeUrl,
+    challengeFromUrl: challengeFromUrl
   };
 })(window);

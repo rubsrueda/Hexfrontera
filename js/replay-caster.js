@@ -316,25 +316,36 @@
     };
   }
 
+  // Indexa los fitos simulando el log en una partida sombra. Si el payload
+  // está corrupto o la simulación falla a mitad, devuelve los cues parciales
+  // con cues.failed = true: quien lo consume NO debe dar la partida por
+  // indexada, o el caster quedaría mudo en silencio (observe() solo usa la
+  // detección en vivo cuando _indexed es false).
   function buildCues(payload) {
     const cues = [];
-    if (!payload || !payload.setup || !Array.isArray(payload.log) || !HF.newGame || !HF.replayApply) return cues;
+    const failed = () => { cues.failed = true; return cues; };
+    if (!payload || !payload.setup || !Array.isArray(payload.log) || !HF.newGame || !HF.replayApply) return failed();
     let sim;
-    try { sim = HF.replayStart ? HF.replayStart(payload) : HF.newGame(Object.assign({}, payload.setup, { isReplay: true, noReplay: true })); sim.noReplay = true; }
-    catch (e) { return cues; }
+    try {
+      sim = HF.replayStart ? HF.replayStart(payload) : HF.newGame(Object.assign({}, payload.setup, { isReplay: true, noReplay: true }));
+      if (!sim || !sim.f || !sim.cells) return failed();
+      sim.noReplay = true;
+    } catch (e) { return failed(); }
 
-    let before = snapshot(sim);
+    let before;
+    try { before = snapshot(sim); } catch (e) { return failed(); }
     const phaseStart = {};
     const passive = {};
     phaseStart[sim.cur] = before;
 
     for (let i = 0; i < payload.log.length; i++) {
-      let bad = null;
-      try { HF.replayApply(sim, payload.log[i]); }
-      catch (e) { bad = e; }
-      const after = snapshot(sim);
       const at = i + 1;
       const t = payload.log[i];
+      if (!Array.isArray(t)) return failed();
+      try { HF.replayApply(sim, t); }
+      catch (e) { return failed(); }
+      let after;
+      try { after = snapshot(sim); } catch (e) { return failed(); }
 
       if (!before.over && after.over) {
         const fin = finalCue(after, at);
@@ -342,22 +353,23 @@
         break;
       }
 
-      let summary = null;
-      if (t[0] === 4) {
-        const who = before.cur;
-        const p0 = phaseStart[who] || before;
-        summary = phaseSummary(p0, after, who, passive[who] || 0, at);
-        if (summary && summary.type === 'rhythm') passive[who] = 0;
-        else if ((after.f[who] && p0.f[who] && (after.f[who].terr || 0) <= (p0.f[who].terr || 0))) passive[who] = (passive[who] || 0) + 1;
-        else passive[who] = 0;
-      }
-
-      const cue = detect(before, after, t, at) || summary;
+      let cue = null;
+      try {
+        let summary = null;
+        if (t[0] === 4) {
+          const who = before.cur;
+          const p0 = phaseStart[who] || before;
+          summary = phaseSummary(p0, after, who, passive[who] || 0, at);
+          if (summary && summary.type === 'rhythm') passive[who] = 0;
+          else if ((after.f[who] && p0.f[who] && (after.f[who].terr || 0) <= (p0.f[who].terr || 0))) passive[who] = (passive[who] || 0) + 1;
+          else passive[who] = 0;
+        }
+        cue = detect(before, after, t, at) || summary;
+      } catch (e) { return failed(); }
       if (cue) cues.push(cue);
 
       if (t[0] === 4 && after.f[sim.cur]) phaseStart[sim.cur] = after;
       before = after;
-      if (bad) break;
     }
     return cues;
   }
@@ -539,7 +551,11 @@
         this.cues = buildCues(this.payload);
         this.cueByAt = new Map();
         this.cues.forEach(cue => this.cueByAt.set(cue.at, cue));
-        this._indexed = true;
+        // Si la indexación falló (payload corrupto), _indexed queda false:
+        // replay.js tomará instantáneas y observe() detectará en vivo, en vez
+        // de dar por indexada una partida sin cues y quedarse mudo. Los cues
+        // parciales anteriores al fallo se conservan en cueByAt.
+        this._indexed = !this.cues.failed;
       } catch (e) { this.cues = []; this._indexed = false; }
       this._built = true;
     }

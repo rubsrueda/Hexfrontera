@@ -32,7 +32,9 @@ unit.u.at = 1; unit.u.mv = 1;
 
 // Caravana del jugador justo en la casilla de esa unidad (caso límite: saqueo
 // cuerpo a cuerpo sin desplazarse).
-g.caravans.push({ key: 'land:test', owner: 0, kind: 'land', a: unit.i, b: unit.i, path: [unit.i], pos: 0, dir: 1, gold: 30 });
+// Clave real de ruta (blockKey del motor: owner:kind:a:b), no una sintética.
+const routeKey = '0:land:' + unit.i + ':' + unit.i;
+g.caravans.push({ key: routeKey, owner: 0, kind: 'land', a: unit.i, b: unit.i, path: [unit.i], pos: 0, dir: 1, gold: 30 });
 g.cur = 1;
 const victim0 = totalGold(g.f[0]);
 
@@ -41,10 +43,10 @@ const opt = HF.options(g, unit.i).get(unit.i);
 ok(!!opt && opt.k === 'raid', 'el saqueo aparece sobre el comercio de la casilla');
 
 HF.aiPlay(g, 1);
-ok(!g.caravans.some(c => c.key === 'land:test'), 'la IA saquea la caravana');
+ok(!g.caravans.some(c => c.key === routeKey), 'la IA saquea la caravana');
 ok(g.events.some(e => /Caravana saqueada: \+30 oro/.test(e.txt)), 'el botín íntegro se registra');
 ok(totalGold(g.f[0]) === victim0, 'el comercio saqueado no entrega oro al rival');
-ok((g.tradeBlocked['land:test'] || 0) > g.turn, 'la ruta saqueada queda bloqueada');
+ok((g.tradeBlocked[routeKey] || 0) > g.turn, 'la ruta saqueada queda bloqueada');
 
 // La ronda completa sigue funcionando tras el saqueo.
 HF.endTurn(g, HF.aiPlay);

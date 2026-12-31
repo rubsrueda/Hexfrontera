@@ -3,7 +3,7 @@
 //
 // Cubre el fallo reportado: el consumo de una unidad debía reflejarse al
 // crearla y, sobre todo, al FUSIONARLA. Se comprueba con el motor real:
-//   1. La tabla configurada (INF: comida 1/3/7 · oro 1/2/5).
+//   1. La tabla configurada (INF: comida 2/6/18 · oro 2/6/18, exponencial).
 //   2. El HUD (HF.preview) cambia en el acto al fusionar.
 //   3. El cierre de turno (settle vía startTurn) descuenta exactamente
 //      ingreso − mantenimiento del nivel resultante.
@@ -22,6 +22,10 @@ for (const f of ['util.js', 'config.js', 'data.js', 'engine.js', 'inflation.js']
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), sandbox);
 // El tablero no existe en la prueba: se neutralizan los ganchos de presentación.
 HF.updateFog = () => {};
+// Esta suite mide la tabla de mantenimiento: inflación apagada (la suya es
+// inflation_test.js); si no, I_t sube en el territorio de juguete y el
+// cobro de settle ya no es la tabla cruda.
+HF.configInflacion.enabled = false;
 const realCheckEnd = HF.checkEnd;
 HF.checkEnd = () => {};
 
@@ -63,8 +67,8 @@ function makeGame(tags) {
 const preview = (g, f) => HF.preview(g, f, null);
 
 // --- 1. La tabla de configuración es la que se documenta ---
-ok(HF.UNITS.INF.up.join(',') === '1,3,7', 'INF comida por nivel = 1/3/7');
-ok(HF.UNITS.INF.upGold.join(',') === '1,2,5', 'INF oro por nivel = 1/2/5');
+ok(HF.UNITS.INF.up.join(',') === '2,6,18', 'INF comida por nivel = 2/6/18');
+ok(HF.UNITS.INF.upGold.join(',') === '2,6,18', 'INF oro por nivel = 2/6/18');
 
 // --- 2. Dos N1 → N2: el consumo cambia al fusionar, no al cerrar el turno ---
 {
@@ -73,32 +77,32 @@ ok(HF.UNITS.INF.upGold.join(',') === '1,2,5', 'INF oro por nivel = 1/2/5');
   g.cells[a].u = { type: 'INF', tier: 1, owner: 0, mv: 1, at: 1 };
   g.cells[b].u = { type: 'INF', tier: 1, owner: 0, mv: 1, at: 1 };
   let pv = preview(g, g.f[0]);
-  ok(pv.upkeep === 2 && pv.upkeepGold === 2, `2×INF N1 cuestan 2 comida y 2 oro (${pv.upkeep}/${pv.upkeepGold})`);
+  ok(pv.upkeep === 4 && pv.upkeepGold === 4, `2×INF N1 cuestan 4 comida y 4 oro (${pv.upkeep}/${pv.upkeepGold})`);
 
   ok(HF.options(g, a).get(b) && HF.options(g, a).get(b).k === 'fuse', 'la fusión N1+N1 está disponible');
   const r = HF.act(g, a, b);
   ok(r.ok && g.cells[b].u.tier === 2, 'la fusión crea una INF N2');
   ok(!g.cells[a].u, 'la unidad de origen desaparece');
-  ok(g.events.some(e => e.i === b && /paga 3 comida y 2 oro\/turno/.test(e.txt)),
-    'el aviso de fusión anuncia el mantenimiento nuevo (3 comida / 2 oro)');
-  ok(g.events.some(e => e.i === b && /el ejército paga \+1 comida/.test(e.txt)),
-    'el aviso dice cuánto sube el consumo TOTAL del ejército (+1 comida)');
+  ok(g.events.some(e => e.i === b && /paga 6 comida y 6 oro\/turno/.test(e.txt)),
+    'el aviso de fusión anuncia el mantenimiento nuevo (6 comida / 6 oro)');
+  ok(g.events.some(e => e.i === b && /el ejército paga \+2 comida y \+2 oro/.test(e.txt)),
+    'el aviso dice cuánto sube el consumo TOTAL del ejército (+2 comida y +2 oro)');
 
   pv = preview(g, g.f[0]);
-  ok(pv.upkeep === 3, `tras fusionar, el HUD pasa a 3 de comida (${pv.upkeep})`);
-  ok(pv.upkeepGold === 2, `tras fusionar, el HUD queda en 2 de oro (${pv.upkeepGold})`);
-  ok(HF.upkeepOf(g, g.f[0], 'up', prov) === 3, 'la provincia también cuenta 3 de comida');
-  ok(HF.upkeepOf(g, g.f[0], 'upGold', prov) === 2, 'la provincia también cuenta 2 de oro');
+  ok(pv.upkeep === 6, `tras fusionar, el HUD pasa a 6 de comida (${pv.upkeep})`);
+  ok(pv.upkeepGold === 6, `tras fusionar, el HUD queda en 6 de oro (${pv.upkeepGold})`);
+  ok(HF.upkeepOf(g, g.f[0], 'up', prov) === 6, 'la provincia también cuenta 6 de comida');
+  ok(HF.upkeepOf(g, g.f[0], 'upGold', prov) === 6, 'la provincia también cuenta 6 de oro');
 
   // --- 3. Cobro real al empezar el turno ---
   const f = g.f[0], inc = HF.income(g, f, prov), before = Object.assign({}, f.stock[prov]);
   g.turn = 2;
   HF.startTurn(g, f);
   const after = f.stock[prov];
-  ok(after.food === before.food + inc.food - 3,
-    `se descuentan 3 de comida (${before.food} + ${inc.food} → ${after.food})`);
-  ok(after.gold === before.gold + inc.gold - 2,
-    `se descuentan 2 de oro (${before.gold} + ${inc.gold} → ${after.gold})`);
+  ok(after.food === before.food + inc.food - 6,
+    `se descuentan 6 de comida (${before.food} + ${inc.food} → ${after.food})`);
+  ok(after.gold === before.gold + inc.gold - 6,
+    `se descuentan 6 de oro (${before.gold} + ${inc.gold} → ${after.gold})`);
 
   // --- 4. N2 + N1 → N3 ---
   g.cells[c].u = { type: 'INF', tier: 1, owner: 0, mv: 1, at: 1 };
@@ -106,7 +110,7 @@ ok(HF.UNITS.INF.upGold.join(',') === '1,2,5', 'INF oro por nivel = 1/2/5');
   const r2 = HF.act(g, c, b);
   ok(r2.ok && g.cells[b].u.tier === 3, 'la fusión crea una INF N3');
   pv = preview(g, g.f[0]);
-  ok(pv.upkeep === 7 && pv.upkeepGold === 5, `N3 cuesta 7 comida y 5 oro (${pv.upkeep}/${pv.upkeepGold})`);
+  ok(pv.upkeep === 18 && pv.upkeepGold === 18, `N3 cuesta 18 comida y 18 oro (${pv.upkeep}/${pv.upkeepGold})`);
 }
 
 // --- 5. Una unidad propia fuera del territorio también paga ---
@@ -120,15 +124,15 @@ ok(HF.UNITS.INF.upGold.join(',') === '1,2,5', 'INF oro por nivel = 1/2/5');
   HF.supply(g);
 
   const pv = preview(g, g.f[0]);
-  ok(pv.upkeep === 2 && pv.upkeepGold === 2, `el HUD suma las dos unidades (${pv.upkeep}/${pv.upkeepGold})`);
-  ok(HF.upkeepOf(g, g.f[0], 'up', prov) === 2, 'la provincia asume también la unidad perdida (comida)');
-  ok(HF.upkeepOf(g, g.f[0], 'upGold', prov) === 2, 'la provincia asume también la unidad perdida (oro)');
+  ok(pv.upkeep === 4 && pv.upkeepGold === 4, `el HUD suma las dos unidades (${pv.upkeep}/${pv.upkeepGold})`);
+  ok(HF.upkeepOf(g, g.f[0], 'up', prov) === 4, 'la provincia asume también la unidad perdida (comida)');
+  ok(HF.upkeepOf(g, g.f[0], 'upGold', prov) === 4, 'la provincia asume también la unidad perdida (oro)');
 
   const f = g.f[0], inc = HF.income(g, f, prov), before = Object.assign({}, f.stock[prov]);
   g.turn = 2;
   HF.startTurn(g, f);
-  ok(f.stock[prov].food === before.food + inc.food - 2, 'se cobran las 2 comidas, no 1');
-  ok(f.stock[prov].gold === before.gold + inc.gold - 2, 'se cobran los 2 oros, no 1');
+  ok(f.stock[prov].food === before.food + inc.food - 4, 'se cobran las 4 comidas, no 2');
+  ok(f.stock[prov].gold === before.gold + inc.gold - 4, 'se cobran los 4 oros, no 2');
 }
 
 // --- 6. ASCETIC_COMMUNE: −1 comida por unidad (nunca por debajo de 1) ---
@@ -139,12 +143,12 @@ ok(HF.UNITS.INF.upGold.join(',') === '1,2,5', 'INF oro por nivel = 1/2/5');
   g.cells[b].u = { type: 'INF', tier: 1, owner: 0, mv: 1, at: 1 };
   HF.act(g, a, b);
   const pv = preview(g, g.f[0]);
-  ok(g.cells[b].u.tier === 2 && pv.upkeep === 2 && pv.upkeepGold === 2,
-    `con ASCETIC, INF N2 paga 2 comida (−1) y 2 oro (${pv.upkeep}/${pv.upkeepGold})`);
-  // 2×N1 = 2×1 = 2 y N2 = 3−1 = 2: el total no cambia. El aviso debe decir la
-  // verdad (2/2 y «no paga más»), no el 3/2 de la tabla cruda.
-  ok(g.events.some(e => /paga 2 comida y 2 oro\/turno/.test(e.txt) && /no paga más que antes/.test(e.txt)),
-    'con ASCETIC el aviso refleja el coste real y que el total no sube');
+  ok(g.cells[b].u.tier === 2 && pv.upkeep === 5 && pv.upkeepGold === 6,
+    `con ASCETIC, INF N2 paga 5 comida (−1) y 6 oro (${pv.upkeep}/${pv.upkeepGold})`);
+  // 2×N1 con ASCETIC = 2×(2−1) = 2 comida y N2 = 6−1 = 5: el total sube +3
+  // comida (y +2 oro). El aviso debe decir la verdad (5/6), no la tabla cruda.
+  ok(g.events.some(e => /paga 5 comida y 6 oro\/turno/.test(e.txt) && /el ejército paga \+3 comida y \+2 oro/.test(e.txt)),
+    'con ASCETIC el aviso refleja el coste real y cuánto sube el total');
 }
 
 // --- 7. Los barcos dependen de la capital que más produce, no de la más cercana ---

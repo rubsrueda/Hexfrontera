@@ -184,5 +184,46 @@ for (const [seed, biome] of [[42, 'forest'], [818512020, 'plains']]) {
   ok(sum.hasInit && sum.errors === 0, 'replay con deleteUnit: 0 errores');
 }
 
+// Regresión préstamo diplomático (30-12-2026): el mercado firmaba un
+// loan_contract al cerrar la ronda moviendo el principal entre tesorerías
+// sin registrarlo en el replayLog (seed 42 T7: humano 64→24 prestando 40
+// a la IA; la repetición no movía ese oro y la banca de la IA fallaba).
+// Toda decisión diplomática que muta estado/tesorería viaja como tipo 14:
+// proponer/responder/romper tratado (penalidad incluida), publicar
+// solicitud/oferta y la firma del mercado. Aquí: humano prestatario
+// (primera cuota al empezar su siguiente turno), PNA con penalidad roto,
+// comercio con transferencias y expiración, oferta y solicitud de la IA.
+{
+  const HF = load();
+  const g = HF.newGame({ mode: 'skirmish', seed: 42, R: 9, biome: 'forest',
+    fog: 'FULL', difficulty: 'easy', goal: { type: 'conquer' }, meta: {},
+    startRes: { gold: 200, food: 60, wood: 60 }, factions: [tribe, rival] });
+  ok(HF.Diplomacy.requestLoan(g, 0, 40, 0.2, 'development', null).success,
+    'diplomacia: solicitud de préstamo del humano publicada');
+  const nap = HF.Diplomacy.proposeTreaty(g, 0, 1, HF.TREATY_TYPES.NAP,
+    { duration: 6, borderLock: true, breakPenalty: 15 });
+  ok(nap.status === 'active', 'diplomacia: PNA con penalidad aceptado');
+  const trade = HF.Diplomacy.proposeTreaty(g, 0, 1, HF.TREATY_TYPES.TRADE,
+    { duration: 6, routes: [
+      { resource: 'food', fromFaction: 0, toFaction: 1, amountPerTurn: 3 },
+      { resource: 'gold', fromFaction: 1, toFaction: 0, amountPerTurn: 2 }] });
+  ok(trade.status === 'active', 'diplomacia: comercio aceptado');
+  for (let t = 0; t < 3 && !g.over; t++) HF.endTurn(g, HF.aiPlay);
+  ok(g.replayLog.some(e => e[0] === 14 && e[1] === 'loan' && e[2] === 1 && e[3] === 0),
+    'diplomacia: firma del mercado (IA→humano) en el replayLog tipo 14');
+  const goldBeforeBreak = g.f[0].gold;
+  ok(HF.Diplomacy.breakTreaty(g, nap.treatyId, 0).success &&
+    g.f[0].gold === goldBeforeBreak - 15,
+    'diplomacia: ruptura del PNA paga la penalidad de 15');
+  for (let t = 0; t < 6 && !g.over; t++) HF.endTurn(g, HF.aiPlay);
+  const payload = JSON.parse(JSON.stringify(HF.replayPayload(g)));
+  const H = load();
+  const sim = H.replayStart(payload);
+  let errors = 0;
+  for (const t of payload.log) { try { H.replayApply(sim, t); } catch (e) { errors++; } }
+  ok(errors === 0, 'diplomacia: replay 0 errores (' + payload.log.length + ' acciones)');
+  ok(hash(g) === hash(sim), 'diplomacia: estado final idéntico (tesorerías incluidas)');
+}
+
 if (fail) { console.error(fail + ' fallos'); process.exit(1); }
 console.log('TODO OK');

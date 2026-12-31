@@ -1024,7 +1024,8 @@
           <button class="sec-pri" id="onlineHost" style="width:100%;margin-top:6px">${o.is_public ? '🌍 Crear sala pública' : '🌐 Crear sala privada'}</button>
           <button id="onlineJoin" style="width:100%;margin-top:6px">Unirse a una sala</button>
         </div>
-        <div class="sec-action" id="go" style="width:100%;margin-top:10px">Empezar</div>
+        <div class="sec-action" id="quick" style="width:100%;margin-top:10px">⚡ Partida rápida · 15 minutos (pequeño, 2 facciones, sin niebla)</div>
+        <div class="sec-action" id="go" style="width:100%;margin-top:8px">Empezar</div>
         <div class="sec-action" id="mine" style="width:100%;margin-top:8px">📂 Jugar un mapa guardado</div>
         <div class="sec-action" id="code" style="width:100%;margin-top:8px">🌍 Mapas de la Comunidad</div>
       </div></div>`;
@@ -1041,6 +1042,10 @@
         HF.store.set('newgame_opts', o);
         const seed = sv ? (/^\d+$/.test(sv) ? parseInt(sv, 10) >>> 0 : [...sv].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7)) : Math.floor(Math.random() * 1e9);
         HF.startGame(HF.makeGame({ mode: 'skirmish', seed, size: o.size, n: o.n, biome: o.biome, fog: o.fog, difficulty: o.difficulty, goal: { type: 'conquer' } }, HF.loadTribe()));
+      };
+      el.querySelector('#quick').onclick = () => {
+        const seed = Math.floor(Math.random() * 1e9);
+        HF.startGame(HF.makeGame({ mode: 'skirmish', seed, size: 'small', n: 2, biome: o.biome, fog: 'NONE', difficulty: o.difficulty, goal: { type: 'conquer' }, meta: { name: 'Partida rápida · 15 minutos' } }, HF.loadTribe()));
       };
       el.querySelector('#mine').onclick = () => HF.go('maps', { tab: 'mine' });
       el.querySelector('#code').onclick = () => HF.go('maps', { tab: 'community' });
@@ -1272,8 +1277,8 @@
           ${HF.LANGS.map(l => `<option value="${l.code}"${HF.lang() === l.code ? ' selected' : ''}>${l.flag} ${l.name}</option>`).join('')}
         </select></div>
       <div class="sec-card" id="loreCard">
-        <div class="row"><b class="grow">📖 Tutorial</b><button data-k="showLoreIntro" class="${s.showLoreIntro ? 'sel' : ''}">${s.showLoreIntro ? HF.t('YES') : HF.t('NO')}</button></div>
-        <div class="dim small" style="margin-top:2px">Páginas de lore que explican el juego. Se muestran al abrir el juego, antes del menú, mientras no las desactives.</div>
+        <div class="row"><b class="grow">📖 Introducción (lore)</b></div>
+        <div class="dim small" style="margin-top:2px">Voluntaria: no se muestra al abrir el juego (primero va el tutorial). Ábrela cuando quieras desde aquí.</div>
         <button id="lorePreview" style="width:100%;margin-top:6px">▶ Ver la introducción ahora</button>
       </div>
       ${license}
@@ -1293,10 +1298,10 @@
       if (HF.setLocale) HF.setLocale(code).then(done, done);
       else { HF.setLang(code); done(); }
     };
-    // Vista previa de la pantalla de introducción (especificacion_pantalla_lore.md).
+    // Introducción de lore voluntaria desde Ajustes: nunca automática al arrancar.
     const lorePreview = el.querySelector('#lorePreview');
     if (lorePreview) lorePreview.onclick = () => {
-      if (!HF.LoreScreen) { HF.toast('Tutorial no disponible'); return; }
+      if (!HF.LoreScreen) { HF.toast('Introducción no disponible'); return; }
       HF.LoreScreen.show('imperio');
     };
     const efDiag = el.querySelector('#efDiag');

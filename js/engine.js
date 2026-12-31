@@ -10,7 +10,7 @@
       bandaAlta: 0.10,
       kSube: 1.0,
       kBaja: 0.5,
-      logConsolaDev: true,
+      logConsolaDev: false,
       pesos: { edificios: 1.0, caminos: 0.5, unidades: 1.0, mantenimiento: 1.0, produccion: 1.0 }
     };
   }
@@ -43,6 +43,15 @@
     c.b === B.PUEBLO || c.b === B.BASTION || c.b === B.CIUDAD);
   const isWater = c => c.t === T.MAR || c.t === T.RIO;
   HF.canStep = canStep;
+  // Re-sellar fronteras PNA tras cualquier cambio de dueño de casillas.
+  // Sin esto, dos territorios que se tocan DESPUÉS de firmar el PNA quedaban
+  // sin napLocked (solo se sellaba al firmar) y canStep dejaba pasar/ataque.
+  // aiFault está declarada más abajo (function hoisted en este IIFE).
+  const refreshNapLocks = (g, where) => {
+    if (!HF.Diplomacy || !HF.Diplomacy.ensureCells) return;
+    try { HF.Diplomacy.ensureCells(g); } catch (e) { aiFault(g, where || 'napLocks', e); }
+  };
+  HF.refreshNapLocks = refreshNapLocks;
   const BUILDABLE_LAND = c => c.t === T.LLANO || c.t === T.COLINA || c.t === T.MONTANA;
   const readyU = u => u.mv > 0 || u.at > 0 || !!(u.cargo && u.cargo.mv > 0);
   HF.ready = readyU;
@@ -644,6 +653,8 @@
   // de una unidad comercial enemiga que alcance. La ruta queda bloqueada unas
   // rondas y la caravana desaparece. src: casilla desde la que golpea (la
   // calcula HF.options al ofrecer el asalto; por defecto, la de la unidad).
+  // Alcances y puerta costera (INF/ENG cuerpo a cuerpo costero, CAB a 2 o 3
+  // con guerra móvil también desde el interior): ver tradeStrikeRange.
   HF.raidCaravan = function (g, from, to, src) {
     const c = g.cells[from], u = c && c.u;
     if (!u || u.owner !== g.cur) return { ok: false, msg: 'No es tu unidad' };
@@ -659,7 +670,9 @@
     const origin = src != null && g.cells[src] ? g.cells[src] : c;
     const range = tradeStrikeRange(g, u, origin);
     if (naval && !seaTrade) return { ok: false, msg: 'Un barco no puede asaltar una carreta' };
-    // La infantería alcanza las urcas que navegan pegadas a la costa.
+    // Cuerpo a cuerpo contra una urca (INF/ENG, alcance 1): la casilla de
+    // lanzamiento debe tocar agua, o sea solo caen las urcas que navegan
+    // pegadas a la costa. Con alcance >1 (CAB/ARC/SIE) no hay puerta costera.
     if (!naval && seaTrade && range <= 1) {
       const isCoastal = HF.nbs(g, origin.i).some(j => {
         const n = g.cells[j];
@@ -1273,9 +1286,7 @@
             else if (route.fromFaction === f.id) f.economy.expenses[route.resource] += amount;
           }
         }
-      } catch (e) {
-        if (HF.dipError) HF.dipError('settle.comercio', e);
-      }
+      } catch (e) { aiFault(g, 'settle.comercio', e); }
     }
     for (const k of isoUnsup) {
       if (massDegrade(g, f, k, 'AISLADO sin recursos')) anyDef = true;
@@ -1356,11 +1367,6 @@
     if (rebel) HF.supply(g);
   }
   function startTurn(g, f) {
-    // DEPURACIÓN GARANTIZADA: confirmar que startTurn se ejecuta
-    console.log('[inflacion] startTurn llamado - turno ' + g.turn);
-    // DEPURACIÓN: confirmar que startTurn se ejecuta
-    if (G.console && G.console.log) console.log('[inflacion] startTurn ENTRÓ - turno ' + g.turn);
-
     // Recalcular aislamiento con el turno actual antes de cobrar/colapsar.
     // Sin esto, un corte hecho durante la fase anterior podía quedar marcado
     // con el turno viejo y no disparar el colapso al empezar la nueva fase.
@@ -1374,12 +1380,11 @@
     if (HF.Diplomacy) {
       try {
         HF.Diplomacy.ensure(g);
+        HF.Diplomacy.ensureCells(g);
         HF.Diplomacy.processLoanPayments(g, f.id);
         HF.Diplomacy.checkTradeRouteInterdiction(g);
         HF.Diplomacy.updateThreatMap(g, f.id);
-      } catch (e) {
-        if (HF.dipError) HF.dipError('startTurn.diplomacia', e);
-      }
+      } catch (e) { aiFault(g, 'startTurn.diplomacia', e); }
     }
     
     for (const c of g.cells) if (c && c.u && c.u.owner === f.id) {
@@ -1426,16 +1431,14 @@
       (c.u.supply | 0) <= 0 && c.o === -1 && !c.sup) expiredEng.push(c);
     // Fase 3 (inflación): (a) avanzar reconversión, (b) medir métrica,
     // (c) actualizar I_t — todo antes de settle.
-    if (HF.configInflacion && typeof HF.calcularMetricaInflacion === 'function') {
-      // DEPURACIÓN: confirmar que estamos dentro del bloque de inflación
-      if (G.console && G.console.log) console.log('[inflacion] BLOQUE INFLACIÓN ACTIVO - turno ' + g.turn);
+    if (HF.configInflacion && HF.configInflacion.enabled && typeof HF.calcularMetricaInflacion === 'function') {
       for (const c of g.cells) {
         if (c && c.o === f.id && (c.reconversionRestante | 0) > 0) c.reconversionRestante--;
       }
       const m = HF.calcularMetricaInflacion(g, f);
       f.metricaInflacion = m;
       const I = HF.actualizarI_t(f);
-      if (HF.configInflacion.enabled && G.console && G.console.log) {
+      if (HF.configInflacion.logConsolaDev && G.console && G.console.log) {
         console.log('[inflacion] turno ' + g.turn + ' facción ' + f.id,
           f.metricaInflacion,
           'I_t=' + I + ' deltaMax=' + HF.configInflacion.maxDeltaTurno);
@@ -1716,11 +1719,15 @@
   // ---------- asalto de comercio ----------
   // Saquear no mide defensa: se gasta el ataque del turno y, si hace falta,
   // la marcha para plantarse junto al convoy (la casilla del convoy no se
-  // ocupa). Cada tropa llega a la distancia de su arma: la infantería y los
-  // ingenieros a 1, la caballería a 2 (3 con guerra móvil), los arqueros a su
-  // alcance de disparo y el asedio a 2. Las carretas son presa de tierra; las
-  // urcas, de mar: las aborda un barco de guerra o las hostigan desde la costa
-  // arqueros y asedio.
+  // ocupa). Cada tropa llega a la distancia de su arma (tradeStrikeRange):
+  // infantería e ingenieros a 1, cuerpo a cuerpo costero contra las urcas
+  // (la casilla de lanzamiento debe tocar agua: solo alcanzan las que
+  // navegan pegadas a la costa); caballería a 2 (3 con guerra móvil), sin
+  // puerta costera, así que saquea una urca a esa distancia aunque lance
+  // desde el interior; arqueros a su alcance de disparo (2, o 3 desde una
+  // colina) y asedio a 2, ambos fijos en su casilla; barco de guerra a 1,
+  // abordando. Las carretas son presa de tierra (un barco no las asalta) y
+  // las urcas caen ante cualquier tropa que las alcance según lo anterior.
   function tradeStrikeRange(g, u, src) {
     const D = HF.UNITS[u.type] || {};
     if (u.type === 'ARC') return Math.max(1, (src && src.t === T.COLINA ? D.shootHill : D.shoot) || 1);
@@ -1748,7 +1755,9 @@
         const sc = g.cells[s], r = tradeStrikeRange(g, u, sc);
         // Un barco no sube a una calzada.
         if (naval && !seaTrade) continue;
-        // La infantería sólo alcanza las urcas que navegan junto a la costa.
+        // Cuerpo a cuerpo (INF/ENG, r=1): solo urcas junto a la costa y
+        // lanzando desde una casilla que toque agua. CAB/ARC/SIE (r>1)
+        // no pasan esta puerta: su alcance manda, también desde el interior.
         if (seaTrade && !naval && r <= 1) {
           const isCoastal = HF.nbs(g, s).some(j => {
             const n = g.cells[j];
@@ -1942,8 +1951,10 @@
       }
     }
     // Asalto de comercio: cualquier tropa con ataque disponible puede cortar
-    // las líneas de suministro enemigas; arqueros y asedio hostigan las urcas
-    // desde la costa y el barco de guerra aborda las que navegan a su lado.
+    // las líneas de suministro enemigas. Contra urcas: INF/ENG cuerpo a
+    // cuerpo desde la costa, CAB a 2 (3 con guerra móvil) también desde el
+    // interior, arqueros/asedio a su alcance de disparo y el barco de guerra
+    // abordando a 1 (ver tradeStrikeRange).
     tradeRaidOptions(g, c, u, out, launch);
     doctrineOptions(g, ci, c, u, f, out);
     engineerOptions(g, ci, c, u, f, out);
@@ -2213,6 +2224,11 @@
           if (wasOwner === 0) g.stat.lost++;
           if (human) g.stat.captured++;
           t.o = u.owner; t.cap = 0; t.noCamp = 0;
+          refreshNapLocks(g, 'conquista.napLocks');
+          // Fase 2 (inflación): absorber territorio rival arranca la
+          // reconversión; expandirse a neutral, no.
+          if (wasOwner >= 0 && HF.configInflacion && HF.configInflacion.enabled)
+            t.reconversionRestante = HF.configInflacion.reconversionTurnosBase;
           t.lastStand = 0; t.lastStandTurn = -1; g._trade = null;
           // el monumento profanado deja de contar para su dueño
           if (t.wonder) { t.wonder = 0; if (wasOwner >= 0) g.f[wasOwner].wonderTurns = 0; }
@@ -2287,8 +2303,9 @@
       pay(f, opt.prov, opt.cost);
       if (t.u) kill(g, t, human);
       t.o = u.owner; t.cap = 0; t.conq = true; t.deg = 0; t.tomb = 0; t.noCamp = 0; g._trade = null;
+      refreshNapLocks(g, 'takeover.napLocks');
       // Fase 2 (inflación): al absorber un territorio rival arranca la reconversión.
-      t.reconversionRestante = HF.configInflacion.reconversionTurnosBase;
+      if (HF.configInflacion && HF.configInflacion.enabled) t.reconversionRestante = HF.configInflacion.reconversionTurnosBase;
       // Telemetría de inicio de reconversión (no rompe el juego si falla).
       if (HF.telemetry && typeof HF.telemetry.reportEvent === 'function') {
         try {
@@ -2510,7 +2527,7 @@
     if (type === 'ENG' && HF.CFG.engineer) c.u.supply = HF.CFG.engineer.supplyTurns;
     c.tomb = 0;
     // reclutar en casilla neutral la ocupa y consume el movimiento
-    if (!HF.UNITS[type].naval && c.o !== f.id) { c.o = f.id; c.cap = 0; c.u.mv = 0; g._trade = null; HF.supply(g); }
+    if (!HF.UNITS[type].naval && c.o !== f.id) { c.o = f.id; c.cap = 0; c.u.mv = 0; g._trade = null; refreshNapLocks(g, 'recluta.napLocks'); HF.supply(g); }
     if (f.human) g.stat.recruited++;
     HF.updateFog(g);
     return { ok: true };
@@ -2806,6 +2823,7 @@
         f.alive = false; f.wonderTurns = 0; f.wonderCell = -1; f.loan = null; g._trade = null;
         for (const c of g.cells) if (c && c.o === f.id) { c.o = -1; c.cap = 0; c.u = null; c.sup = 0; c.wonder = 0; c.trap = null; c.lastStand = 0; c.noCamp = 0; }
         for (const c of g.cells) if (c && c.trap === f.id) c.trap = null;   // las trampas caen con su dueño
+        refreshNapLocks(g, 'eliminacion.napLocks');
         ev(g, null, f.name + ' ha sido eliminado', f.human ? 'bad' : 'good');
       }
     }
@@ -3069,7 +3087,7 @@
     // DIPLOMACIA: entregar los recursos del comercio una vez por ronda.
     if (HF.Diplomacy) {
       try { HF.Diplomacy.processTradeTransfers(g); }
-      catch (e) { if (HF.dipError) HF.dipError('roundEnd.comercio', e); }
+      catch (e) { aiFault(g, 'roundEnd.comercio', e); }
     }
     g.turn++;
     // Caravanas: aparecen/avanzan/entregan al empezar la ronda nueva.
@@ -3106,9 +3124,10 @@
     noUndo(g);
     markPhase(g);
     if (HF.Diplomacy) {
-      try { HF.Diplomacy.ensure(g); HF.Diplomacy.updateAllThreatMaps(g); }
-      catch (e) { if (HF.dipError) HF.dipError('endTurn.amenazas', e); }
+      try { HF.Diplomacy.ensure(g); HF.Diplomacy.ensureCells(g); HF.Diplomacy.updateAllThreatMaps(g); }
+      catch (e) { aiFault(g, 'endTurn.amenazas', e); }
     }
+    let deferMark = false;
     for (let i = 1; i < g.f.length; i++) {
       const f = g.f[i];
       if (!f.alive || g.over) continue;
@@ -3118,7 +3137,18 @@
       try { startTurn(g, f); } catch (e) { aiFault(g, 'startTurn', e); }
       try { if (aiPlay) aiPlay(g, i); } catch (e) { aiFault(g, 'aiPlay', e); }
       try { clearDeg(g, i); checkElim(g); HF.checkEnd(g); } catch (e) { aiFault(g, 'endTurn', e); }
-      if (aiPlay) markPhase(g);   // fase de IA ejecutada; sin IA no hace falta un límite extra
+      if (aiPlay) {
+        // La marca de la última fase de IA se difiere hasta después de la
+        // diplomacia de cierre: así la firma de un préstamo del mercado
+        // [14,'loan',…] queda ANTES de la marca [4] que en la repetición
+        // dispara roundEnd, igual que en la partida real el principal se
+        // mueve antes de cobrar el turno siguiente (si quedara después,
+        // el prestatario humano pagaría su primera cuota un turno tarde
+        // en la repetición). La diplomacia no consume RNG, así que la
+        // marca guarda el mismo estado que antes.
+        const moreAI = !g.over && g.f.slice(i + 1).some(x => x && x.alive);
+        if (moreAI || g.over) markPhase(g); else deferMark = true;
+      }
     }
     g.cur = 0;
     if (g.over) { save_rs(g); return; }
@@ -3129,24 +3159,39 @@
         HF.Diplomacy.processLoanMarket(g);
       } catch (e) { aiFault(g, 'endTurn.diplomacia', e); }
     }
+    if (deferMark) markPhase(g);
     roundEnd(g);
   };
   // Registra un fallo de fase sin detener la partida. La UI puede leer
   // HF.dipFaults() para diagnóstico; el turno sigue su curso.
   function aiFault(g, where, e) {
-    g.aiFaults = (g.aiFaults || 0) + 1;
-    if (g.aiFaults > 200) return;               // sin picos de log en bucles
-    if (HF.dipError) HF.dipError(where, e);
-    else if (typeof console !== 'undefined') console.error('[IA] ' + where + ':', e);
+    // Con diplomacia cargada, dipError(where, e, g) es quien mueve
+    // g.aiFaults (un solo punto de conteo para fallos IA y diplomáticos);
+    // sin ella se cuenta aquí. Antes los catch diplomáticos llamaban a
+    // dipError sin g y el contador nunca se movía por esa vía.
+    if (HF.dipError) HF.dipError(where, e, g);
+    else {
+      g.aiFaults = (g.aiFaults || 0) + 1;
+      if (typeof console !== 'undefined') console.error('[IA] ' + where + ':', e);
+    }
   }
+  HF.aiFault = aiFault;
   // En reproducción no se ejecuta la IA: las acciones ya vienen en el log.
   // [4, rng] avanza exactamente una fase (jugador o rival) y restaura el RNG.
   HF.replayPhase = function (g, rngState) {
     if (!g) return;
     if (rngState != null) { g.rs = rngState >>> 0; g._rng = null; }
     const who = g.cur;
-    if (who === 0) { clearDeg(g, 0); noUndo(g); }
-    else {
+    if (who === 0) {
+      clearDeg(g, 0); noUndo(g);
+      // Espejo de endTurn: amenazas y sellado de fronteras antes de las
+      // fases de IA (la voluntad de firmar un tratado propuesto en una
+      // fase se calcula con el mapa de amenazas de este momento).
+      if (HF.Diplomacy) {
+        try { HF.Diplomacy.ensure(g); HF.Diplomacy.ensureCells(g); HF.Diplomacy.updateAllThreatMaps(g); }
+        catch (e) { aiFault(g, 'replayPhase.amenazas', e); }
+      }
+    } else {
       clearDeg(g, who);
       checkElim(g);
       HF.checkEnd(g);
@@ -3154,7 +3199,24 @@
     }
     let next = -1;
     for (let i = who + 1; i < g.f.length; i++) if (g.f[i].alive) { next = i; break; }
-    if (next < 0) { g.cur = 0; if (!g.over) roundEnd(g); }
+    if (next < 0) {
+      g.cur = 0;
+      if (!g.over) {
+        // Espejo de endTurn: las expiraciones diplomáticas son
+        // deterministas desde el estado reproducido (tratados [14]) y
+        // deben correr antes de roundEnd; sin esto un comercio expirado
+        // seguía transfiriendo recursos en la repetición. El mercado de
+        // préstamos NO se re-ejecuta: su firma viaja como [14,'loan',…].
+        if (HF.Diplomacy) {
+          try {
+            HF.Diplomacy.processExpirations(g);
+            if (HF.Diplomacy._expireLoanMarket) HF.Diplomacy._expireLoanMarket(g);
+          }
+          catch (e) { aiFault(g, 'replayPhase.diplomacia', e); }
+        }
+        roundEnd(g);
+      }
+    }
     else { g.cur = next; startTurn(g, g.f[next]); }
   };
   function capitulate(g, c) {
@@ -3190,7 +3252,7 @@
   HF.serialize = g => {
     const o = {};
     save_rs(g);
-    if (HF.Diplomacy) { try { HF.Diplomacy.ensure(g); } catch (e) { if (HF.dipError) HF.dipError('serialize', e); } }
+    if (HF.Diplomacy) { try { HF.Diplomacy.ensure(g); } catch (e) { aiFault(g, 'serialize', e); } }
     for (const k of Object.keys(g)) if (k[0] !== '_' && k !== 'undo' && k !== 'fogMap' && k !== 'isReplay' && k !== 'noReplay') o[k] = g[k];
     if (HF.Diplomacy && HF.Diplomacy.plainFaction) o.f = g.f.map(HF.Diplomacy.plainFaction);
     // Inflación acumulada por jugador (Fase 3). Se guardan 0 por defecto si no hay.
@@ -3268,7 +3330,7 @@
       if (f.loan == null || !(f.loan.turns > 0)) f.loan = null;
     }
     // Inflación acumulada por jugador (Fase 3). Se restaura si se guardó.
-    for (const f of g.f) { f.inflacion = o.f.inflacion != null ? o.f.inflacion : 0; }
+    g.f.forEach((f, i) => { f.inflacion = o.f[i] && o.f[i].inflacion != null ? o.f[i].inflacion : 0; });
     for (const f of g.f) {
       if (f.starvationsInduced == null) f.starvationsInduced = 0;
       if (f.wonderCell == null) f.wonderCell = -1;

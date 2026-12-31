@@ -92,6 +92,18 @@
       return;
     }
 
+    // Reto por enlace: federati.org/?c=TOKEN — capital rival en <= N turnos.
+    const challengeInUrl = /[?&](?:c|reto)=/.test(String(location.search || '')) || /^#(?:c|reto)=/.test(hash);
+    if (challengeInUrl) {
+      const spec = HF.links && HF.links.challengeFromUrl ? HF.links.challengeFromUrl() : null;
+      dropBootSplash();
+      if (!spec) { HF.toast('Enlace de reto no válido'); openHub(); return; }
+      try {
+        HF.startGame(HF.makeGame(Object.assign({ mode: 'skirmish', meta: { name: 'Reto: capital en ≤ ' + spec.turns + ' turnos', challenge: true } }, spec), HF.loadTribe()));
+      } catch (e) { console.error('[links] reto:', e); openHub(); }
+      return;
+    }
+
     // Enlace corto de mapa: federati.org/?seed=XXXXXXXXX
     // Se resuelve sin red: la semilla reconstruye el mapa idéntico.
     const seedInUrl = /[?&](?:seed|s)=/.test(String(location.search || '')) || /^#(?:seed|s)=/.test(hash);

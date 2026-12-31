@@ -1,23 +1,27 @@
 (function (G) {
   const HF = G.HF = G.HF || {};
 
-  // ── Configuración de inflación (Fases 2‑3) ──
-  // Inicia en false: mantener configInflacion.enabled = false hasta Fase 3.
+  // ── Configuración de inflación (Fase 3, activada) ──
+  // Diseño: Actividades/actividades_pendientes/inflacion.md. La Fase 3
+  // (I_t con inercia + multiplicadores en el pipeline central) está
+  // completada y su compuerta manda activar con enabled = true y validar
+  // en partida; con enabled = false hay paridad total (mult = 1, I_t no
+  // se actualiza ni se descuenta la reconversión).
   // Cuando enabled === true, los multiplicadores se aplican en el pipeline
   // central (buildCost, unitCost, unitUpkeep, income) mediante:
   //   mult_x = 1 + w_x · I_t   (costes)
   //   mult_prod = max(0, 1 − w_prod · I_t)   (producción)
   // El momento de ejecución es al inicio del turno (startTurn), antes de settle().
   HF.configInflacion = {
-    enabled: true,                // Activar tras validar Fase 2
-    reconversionTurnosBase: 3,     // Turnos iniciales de reconversión tras absorber (para Fase 3)
-    maxInflacion: 0.75,            // Tope global (75%) (para Fase 3)
-    maxDeltaTurno: 0.15,           // Variación máxima por turno (±0.15) (para Fase 3)
-    bandaBaja: 0.05,               // Umbral inferior para descenso (para Fase 3)
-    bandaAlta: 0.10,               // Umbral superior para subida (para Fase 3)
-    kSube: 1.0,                    // Velocidad de subida (para Fase 3)
-    kBaja: 0.5,                    // Velocidad de descenso (para Fase 3)
-    logConsolaDev: true,           // Log al inicio del turno en dev (para Fase 3)
+    enabled: true,                 // Fase 3 completada: activación controlada
+    reconversionTurnosBase: 3,     // Turnos iniciales de reconversión tras absorber
+    maxInflacion: 0.75,            // Tope global (75%)
+    maxDeltaTurno: 0.15,           // Variación máxima por turno (±0.15)
+    bandaBaja: 0.05,               // Umbral inferior para descenso
+    bandaAlta: 0.10,               // Umbral superior para subida
+    kSube: 1.0,                    // Velocidad de subida
+    kBaja: 0.5,                    // Velocidad de descenso
+    logConsolaDev: false,          // Log por turno solo en depuración explícita
     pesos: {
       edificios: 1.0,
       caminos: 0.5,
@@ -98,12 +102,17 @@
   //   emisoresValidos, totalCasillas, casillasCubiertasPropias,
   //   casillasEnInflacion, ratioInflacion
   // }
-  // - emisoresValidos: celdas propias con edificación vial (isRoad) alcanzables
-  //   desde la capital por la red vial propia (BFS por vecinos hexagonales).
-  // - casillasCubiertasPropias: celdas propias a hexDist <= 2 de un emisor
-  //   válido, excluyendo agua/montaña/río (sin cobertura a través de ellas).
-  // - casillasEnInflacion: celdas propias con reconversionRestante > 0.
-  // - ratioInflacion: casillasEnInflacion / totalCasillas (0 si total = 0).
+  // Según la spec (inflacion.md, Fase 2):
+  // - P = casillas propias (totalCasillas).
+  // - EmisoresValidos (E): CIUDADES propias con reconversionRestante === 0
+  //   y ruta vial continua propia hasta la Capital (BFS por casillas
+  //   propias con edificación vial: camino/campamento/pueblo/ciudad/
+  //   bastión). La Capital entra salvo reconversión.
+  // - CasillasCubiertas (C): casillas propias a hexDist <= 2 de un emisor
+  //   (distancia geométrica de grilla, sin atravesar ni excluir terreno).
+  // - casillasEnInflacion = |P \ C|; ratioInflacion = |P \ C| / |P|
+  //   (0 si |P| = 0). Sin capital propia no hay emisores ni presión: la
+  //   métrica devuelve ceros (caso no cubierto por la spec).
   // Sin aleatoriedad, sin fechas de sistema: puro conteo determinista.
   HF.calcularMetricaInflacion = function (g, f) {
     const out = {
@@ -118,34 +127,34 @@
     const B_CIUDAD = 5;
     const cap = cells.find(c => c && c.cap === 1 && c.b === B_CIUDAD && c.o === f.id);
     if (!cap) return out;
-    for (const c of cells) if (c && c.o === f.id) out.totalCasillas++;
-    const own = [];
-    for (const c of cells) if (c && c.o === f.id) own.push(c);
-    const neighborsOf = cell => own.filter(o => HF.hexDist(cell, o) === 1);
+    const own = cells.filter(c => c && c.o === f.id);
+    out.totalCasillas = own.length;
+    // BFS vial desde la capital: solo casillas propias con edificación vial.
     const ROAD = { 2: 1, 3: 1, 4: 1, 5: 1, 6: 1 };
-    const seen = new Set([cap.i]);
-    const queue = [cap];
+    const byCoord = new Map();
+    for (const c of own) byCoord.set(c.q + ',' + c.r, c);
+    const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+    const seen = new Set();
     const emisores = [];
-    while (queue.length > 0) {
-      const c = queue.shift();
-      if (ROAD[c.b]) emisores.push(c);
-      for (const n of neighborsOf(c)) {
-        if (!seen.has(n.i)) { seen.add(n.i); queue.push(n); }
+    if (ROAD[cap.b]) {
+      seen.add(cap.i);
+      const queue = [cap];
+      while (queue.length > 0) {
+        const c = queue.shift();
+        if (c.b === B_CIUDAD && (c.reconversionRestante | 0) === 0) emisores.push(c);
+        for (const [dq, dr] of DIRS) {
+          const n = byCoord.get((c.q + dq) + ',' + (c.r + dr));
+          if (n && ROAD[n.b] && !seen.has(n.i)) { seen.add(n.i); queue.push(n); }
+        }
       }
     }
     out.emisoresValidos = emisores.length;
     const covered = new Set();
-    for (const e of emisores) {
-      for (const c of own) {
-        if (covered.has(c.i)) continue;
-        const d = HF.hexDist(e, c);
-        if (d > 2) continue;
-        if (c.t === 2 || c.t === 3 || c.t === 4) continue;
-        covered.add(c.i);
-      }
-    }
+    for (const e of emisores)
+      for (const c of own)
+        if (!covered.has(c.i) && HF.hexDist(e, c) <= 2) covered.add(c.i);
     out.casillasCubiertasPropias = covered.size;
-    for (const c of own) if ((c.reconversionRestante | 0) > 0) out.casillasEnInflacion++;
+    out.casillasEnInflacion = out.totalCasillas - covered.size;
     out.ratioInflacion = out.totalCasillas > 0 ? out.casillasEnInflacion / out.totalCasillas : 0;
     return out;
   };
@@ -175,14 +184,22 @@
   };
 
   // ── Fase 3: estado acumulado I_t y multiplicadores (ACTIVACIÓN CONTROLADA) ──
+  // I_t saneado: un valor corrupto (NaN, negativo, sobre el tope) nunca
+  // debe traducirse en costes absurdos.
+  const inflacionDe = function (f) {
+    const cfg = HF.configInflacion;
+    const I = f && typeof f.inflacion === 'number' && isFinite(f.inflacion) ? f.inflacion : 0;
+    return Math.max(0, Math.min(cfg && cfg.maxInflacion != null ? cfg.maxInflacion : I, I));
+  };
+
   HF.actualizarI_t = function (f) {
     const cfg = HF.configInflacion;
-    if (!cfg) return f.inflacion = 0 || 0;
-    const r = (f && f.metricaInflacion && f.metricaInflacion.ratioInflacion) || 0;
+    if (!cfg || !cfg.enabled || !f) return inflacionDe(f);
+    const rRaw = f.metricaInflacion && f.metricaInflacion.ratioInflacion;
+    const r = typeof rRaw === 'number' && isFinite(rRaw) ? Math.max(0, Math.min(1, rRaw)) : 0;
     let d = cfg.kSube * Math.max(0, r - cfg.bandaAlta) - cfg.kBaja * Math.max(0, cfg.bandaBaja - r);
     d = Math.max(-cfg.maxDeltaTurno, Math.min(cfg.maxDeltaTurno, d));
-    const prev = (f.inflacion || 0);
-    const I = Math.max(0, Math.min(cfg.maxInflacion, prev + d));
+    const I = Math.max(0, Math.min(cfg.maxInflacion, inflacionDe(f) + d));
     f.inflacion = I;
     return I;
   };
@@ -192,7 +209,7 @@
     const cfg = HF.configInflacion;
     if (!cfg || !cfg.enabled) return 1;
     const w = cfg.pesos[kind] != null ? cfg.pesos[kind] : 1;
-    return 1 + w * ((f && f.inflacion) || 0);
+    return 1 + w * inflacionDe(f);
   };
 
   // Multiplicador de producción
@@ -200,31 +217,35 @@
     const cfg = HF.configInflacion;
     if (!cfg || !cfg.enabled) return 1;
     const w = cfg.pesos.produccion != null ? cfg.pesos.produccion : 1;
-    return Math.max(0, 1 - w * ((f && f.inflacion) || 0));
+    return Math.max(0, 1 - w * inflacionDe(f));
   };
 
   // Aplica el multiplicador de coste a un objeto {gold,food,wood} y redondea.
+  // Solo escala los recursos presentes y positivos: un coste sin madera no
+  // cobra madera y un componente a 0 sigue a 0 (el suelo max(1, …) de la
+  // spec es por componente cobrado, no una invención de recursos).
   HF.aplicarCoste = function (costo, f, kind) {
     if (!costo) return costo;
     const m = HF.multCoste(f, kind);
     if (m === 1) return costo;
     const out = {};
-    for (const k of ['gold', 'food', 'wood']) {
-      const v = (costo && costo[k] != null) ? costo[k] : 0;
-      out[k] = Math.max(1, HF.redondeoCoste(v * m));
+    for (const k of Object.keys(costo)) {
+      const v = costo[k];
+      out[k] = typeof v === 'number' && v > 0 ? Math.max(1, HF.redondeoCoste(v * m)) : v;
     }
     return out;
   };
 
-  // Aplica el multiplicador de producción a un objeto {gold,food,wood} y redondea.
+  // Aplica el multiplicador de producción a un objeto {gold,food,wood} y
+  // redondea a la baja, conservando claves y ceros tal cual.
   HF.aplicarProduccion = function (prod, f) {
     if (!prod) return prod;
     const m = HF.multProd(f);
     if (m === 1) return prod;
     const out = {};
-    for (const k of ['gold', 'food', 'wood']) {
-      const v = (prod && prod[k] != null) ? prod[k] : 0;
-      out[k] = HF.redondeoProd(v * m);
+    for (const k of Object.keys(prod)) {
+      const v = prod[k];
+      out[k] = typeof v === 'number' && v > 0 ? HF.redondeoProd(v * m) : v;
     }
     return out;
   };

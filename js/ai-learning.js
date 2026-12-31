@@ -461,13 +461,18 @@
 
   const kindNames = {
     1: 'move', 2: 'build', 3: 'recruit', 4: 'end',
-    5: 'loan', 9: 'cargo', 10: 'bank'
+    5: 'loan', 9: 'cargo', 10: 'bank', 14: 'diplomacy'
   };
 
   // Convierte una entrada del replayLog en una firma concreta + metadatos.
   const normalizeAction = entry => {
     const kind = entry[0];
     if (kind === 4) return { end: true };
+    // Diplomacia [14,…]: se aplica al reconstruir (mueve tesorerías), pero
+    // no es una acción del espacio de la IA aprendida (la decide
+    // diplomacy_ai por reglas y la firma del mercado ni siquiera es del
+    // asiento en curso): sin muestra, para no enseñar patrones k14 basura.
+    if (kind === 14) return { end: false, skip: true, concreteKind: 14, kindName: 'diplomacy' };
     const kindName = kindNames[kind] || ('k' + kind);
     let from = null, to = null, extra1 = null, extra2 = null, actKind = null;
     if (kind === 1) {
@@ -733,6 +738,8 @@
     else if (entry[0] === 10) r = HF.bankExchange(sim, entry[3], entry[1], entry[2]);
     else if (entry[0] === 11) r = HF.bankTradeLegacy(sim, entry[1], entry[2], entry[3], entry[4]);
     else if (entry[0] === 12) r = HF.bankTrade(sim, entry[1], entry[2], entry[3], entry[4]);
+    else if (entry[0] === 13) r = HF.deleteUnit(sim, entry[1]);
+    else if (entry[0] === 14) r = HF.replayDiplomacy ? HF.replayDiplomacy(sim, entry) : { ok: true };
     if (r && !r.ok) throw new Error(r.msg || 'acción no válida');
     return r;
   };
@@ -800,7 +807,7 @@
       if (!f) break;
       const act = normalizeAction(entry);
       let sample = null;
-      if (!act.end) {
+      if (!act.end && !act.skip) {
         actions++;
         const abs = abstractAction(sim, fIdx, act);
         const profile = mapProfile(sim, fIdx);

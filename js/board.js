@@ -589,16 +589,21 @@
     ctx.textAlign = 'center';
     return { cx: x, cy, R, bx, by, bw, bh, font: lab, level: tl, def: dl };
   };
-  // Nivel de la unidad en la vista normal: cifra pequeña y DENTRO de su propia
-  // casilla. Antes se pintaba en (x + 0.55·fs, y + 0.55·fs), prácticamente
-  // sobre el vértice sur del hexágono, así que la casilla contigua —con
-  // edificio o unidad, dibujada después por estar más al sur— la tapaba. Ahora
-  // la fuente se reduce (tope de 11 px) y el ancla se recorta al interior del
-  // hexágono con margen; draw() la pinta en la pasada final, por encima del
-  // resto del tablero.
+  // Insignia de la unidad veterana en la vista normal: nombre y stats
+  // efectivos (⚔ ataque, 🛡 defensa, 🥾 movimiento) con la cifra de nivel a
+  // la derecha de los stats, todo DENTRO de su propia casilla. Antes la cifra
+  // se pintaba en (x + 0.55·fs, y + 0.55·fs), sobre el vértice sur, y la
+  // casilla contigua la tapaba; después nombre y stats iban bajo la cifra y
+  // desbordaban el hexágono a tamaños normales (24/34/40 px). Ahora son dos
+  // líneas en la banda ancha del hexágono —nombre arriba, stats+cifra abajo,
+  // la cifra en el cuadrante inferior derecho— y cada fuente se adapta a la
+  // anchura interior real a su altura (measureText + hexHalfWidthAt): encoge
+  // si hace falta y el nombre, solo si ni al suelo de fuente cabe, se trunca
+  // con «…». Los stats nunca se truncan. A zoom lejano (cifra < 7 px) no se
+  // pinta nada antes que desbordar. draw() la pinta en la pasada final, por
+  // encima del resto del tablero.
   P.drawUnitLevel = function (ctx, u, x, y, fs) {
     if (!u || !(u.tier > 1)) return null;
-    const g = this.game;
     const D = HF.UNITS[u.type] || {};
     const t = Math.max(1, Math.min(4, u.tier | 0));
     // Stats base según tipo y tier
@@ -626,36 +631,58 @@
     const lab = String(u.tier);
     const font = Math.min(fs * .32, 11);
     if (font < 7) return null;
-    ctx.save();
-    ctx.font = '700 ' + font + 'px "Plus Jakarta Sans", sans-serif';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const hw = ctx.measureText(lab).width / 2, hh = font / 2;
-    const margin = Math.max(1.5, fs * .05);
-    const dy = fs * .28;
-    const ty = y + dy;
-    const edge = hexHalfWidthAt(dy + hh, fs);
-    const tx = Math.min(x + fs * .44, x + edge - margin - hw);
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = Math.max(2, font * .55);
-    ctx.strokeStyle = 'rgba(8,14,28,.92)';
-    ctx.strokeText(lab, tx, ty);
-    ctx.fillStyle = '#ffd34d';
-    ctx.fillText(lab, tx, ty);
-    ctx.restore();
+    const margin = Math.max(1, fs * .04);
+    const nameDy = -fs * .10, statsDy = fs * .22;
+    const ny = y + nameDy, sy = y + statsDy;
+    const measure = (txt, f) => {
+      ctx.font = '700 ' + f + 'px "Plus Jakarta Sans", sans-serif';
+      return ctx.measureText(txt).width;
+    };
+    // Media anchura útil a la altura de una línea: manda su extremo vertical
+    // más alejado del centro, donde el chaflán del hexágono ya cierra.
+    const availHalf = (dy, f) => Math.max(0, hexHalfWidthAt(Math.abs(dy) + f / 2, fs) - margin);
 
-    // Segunda línea: nombre (u.name si existe, sino tipo) + stats efectivos compactos
-    const unitName = u.name || D.name || u.type;
-    const statsTxt = `⚔️${effAtk} 🛡️${effDef} 🥾${effMv}`;
-    const nameFont = Math.max(7, Math.min(fs * .24, 9));
-    const statsFont = Math.max(6, Math.min(fs * .20, 8));
-    const ny = ty + font * .62;
-    const sy = ny + nameFont * .62;
+    // Nombre: encoge hasta su suelo y solo entonces se trunca con «…».
+    let unitName = String(u.name || D.name || u.type);
+    let nameFont = Math.min(fs * .25, 9);
+    const nameFloor = Math.max(4.5, Math.min(6, fs * .18));
+    for (let i = 0; i < 8 && nameFont > nameFloor; i++) {
+      const w = measure(unitName, nameFont), avail = 2 * availHalf(nameDy, nameFont);
+      if (w <= avail) break;
+      nameFont = Math.max(nameFloor, nameFont * avail / w);
+    }
+    if (measure(unitName, nameFont) > 2 * availHalf(nameDy, nameFont)) {
+      while (unitName.length > 1 && measure(unitName + '…', nameFont) > 2 * availHalf(nameDy, nameFont))
+        unitName = unitName.slice(0, -1);
+      unitName += '…';
+    }
+    const nameW = measure(unitName, nameFont);
+
+    // Stats compactos y cifra en la misma línea: el bloque stats + hueco +
+    // cifra debe caber entre el borde izquierdo a la altura de los stats y
+    // el derecho a la altura de la cifra (más baja, borde más cerrado).
+    const statsTxt = `⚔${effAtk}🛡${effDef}🥾${effMv}`;
+    let statsFont = Math.min(fs * .23, 8);
+    const digitW = measure(lab, font);
+    const gap = Math.max(1.5, fs * .06);
+    const statsAvail = f => availHalf(statsDy, f) + availHalf(statsDy, font) - gap - digitW;
+    for (let i = 0; i < 8 && statsFont > 3; i++) {
+      const w = measure(statsTxt, statsFont), avail = statsAvail(statsFont);
+      if (w <= avail) break;
+      statsFont = Math.max(3, statsFont * avail / w);
+    }
+    const statsW = measure(statsTxt, statsFont);
+    const totalW = statsW + gap + digitW;
+    const leftBound = x - availHalf(statsDy, statsFont);
+    const rightBound = x + availHalf(statsDy, font);
+    const blockLeft = Math.max(leftBound, Math.min(x - totalW / 2, rightBound - totalW));
+    const statsX = blockLeft + statsW / 2;
+    const tx = blockLeft + statsW + gap + digitW / 2, ty = sy;
 
     ctx.save();
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
     // Nombre: blanco con halo
     ctx.font = '700 ' + nameFont + 'px "Plus Jakarta Sans", sans-serif';
-    ctx.lineJoin = 'round';
     ctx.lineWidth = Math.max(1.5, nameFont * .45);
     ctx.strokeStyle = 'rgba(8,14,28,.85)';
     ctx.strokeText(unitName, x, ny);
@@ -664,12 +691,22 @@
     // Stats: gris claro con halo
     ctx.font = '700 ' + statsFont + 'px "Plus Jakarta Sans", sans-serif';
     ctx.lineWidth = Math.max(1.5, statsFont * .45);
-    ctx.strokeText(statsTxt, x, sy);
+    ctx.strokeText(statsTxt, statsX, sy);
     ctx.fillStyle = '#d8d8d8';
-    ctx.fillText(statsTxt, x, sy);
+    ctx.fillText(statsTxt, statsX, sy);
+    // Cifra de nivel: dorada, a la derecha de los stats
+    ctx.font = '700 ' + font + 'px "Plus Jakarta Sans", sans-serif';
+    ctx.lineWidth = Math.max(2, font * .55);
+    ctx.strokeStyle = 'rgba(8,14,28,.92)';
+    ctx.strokeText(lab, tx, ty);
+    ctx.fillStyle = '#ffd34d';
+    ctx.fillText(lab, tx, ty);
     ctx.restore();
 
-    return { x: tx, y: ty, font, w: hw * 2, h: font, margin };
+    const name = { x, y: ny, font: nameFont, w: nameW, h: nameFont, text: unitName };
+    const stats = { x: statsX, y: sy, font: statsFont, w: statsW, h: statsFont, text: statsTxt };
+    const digit = { x: tx, y: ty, font, w: digitW, h: font, text: lab };
+    return { x: tx, y: ty, font, w: digitW, h: font, margin, name, stats, lines: [name, stats, digit] };
   };
   // Barra delgada de XP bajo la unidad: xp/100 con color por umbral.
   P.drawVeteranBar = function (ctx, u, x, y, fs) {

@@ -8,15 +8,21 @@
  *
  * Cubre:
  *   1. Estado inicial sano (Maps, config real desde HF.CFG.diplomacy).
- *   2. Muchos turnos de IA sin excepciones y con tratados que de verdad se firman.
+ *   2. Muchos turnos de IA sin excepciones y con tratados que de verdad se firman
+ *      (máximo de activos durante la tanda, no activos en un turno concreto:
+ *      al T61 pueden haber expirado todos y eso no es un fallo).
  *   3. Guardar/cargar: `factions` siempre array (nunca Set) y Maps numéricos.
  *   4. Undo: el snapshot conserva amenazas y confianza (no las convierte en {}).
  *   5. Estado heredado con objeto plano y partida v1 (sin diplomacia).
- *   6. Negociación: la IA acepta/rechaza; el Pacto Sagrado bloquea ataques.
+ *   6. Negociación con frontera real adyacente; el Pacto Sagrado sella la
+ *      frontera (canStep bloquea en ambos sentidos) y se re-sella cuando los
+ *      territorios se tocan DESPUÉS de firmar (expansión por reclutamiento).
  *   7. Comercio: rutas activas y transferencia real de recursos.
  *   8. Préstamos: mercado que se financia y cuotas que se cobran una sola vez.
  *   9. Aislamiento: aunque la diplomacia reviente, el turno termina.
- *  10. Pantalla: panel y overlay PNA se generan/pintan sin helpers inexistentes.
+ *  10. Pantalla: panel con DOM simulado de verdad (querySelector(All) sobre
+ *      el HTML generado + HF.modal): el botón de proponer PNA está enlazado y
+ *      al pulsarlo abre el formulario; overlay PNA sobre frontera real.
  */
 
 const fs = require('fs');
@@ -95,14 +101,20 @@ ok(typeof HF.dipError === 'function' && Object.keys(HF.dipFaults()).length === 0
 // 2. Tanda larga de IA
 // =====================================================================
 console.log('--- 2. 60 turnos de IA ---');
-let errors = play(g, 60);
+let errors = [];
+let maxActive = 0;
+for (let t = 0; t < 60 && !errors.length; t++) {
+  errors = play(g, 1);
+  maxActive = Math.max(maxActive, HF.Diplomacy.getAllActive(g).length);
+}
 ok(errors.length === 0, '60 turnos sin excepciones' + (errors[0] ? ' (' + errors[0].msg + ')' : ''));
 ok(Object.keys(HF.dipFaults()).length === 0, 'ningún fallo interno de diplomacia (' + JSON.stringify(HF.dipFaults()) + ')');
 ok(g.turn === 61, 'el turno avanza (' + g.turn + ')');
 const signed = (g.diplomacyLog || []).filter(e => e.type === 'signed').length;
 ok(signed > 0, 'la IA firma tratados de verdad (' + signed + ' firmados)');
 const activeAny = HF.Diplomacy.getAllActive(g);
-ok(activeAny.length > 0, 'hay tratados activos en el mapa (' + activeAny.length + ')');
+ok(maxActive > 0, 'hubo tratados activos durante la tanda (máx ' + maxActive +
+  '; al T61 quedan ' + activeAny.length + ', pueden haber expirado)');
 ok(g.treaties.size <= 48, 'el número de tratados está acotado (' + g.treaties.size + ')');
 ok(g.f.every(f => f.treaties.length <= 8), 'cada facción respeta el tope de tratados');
 ok(g.loanMarket.requests.length <= 8 && g.loanMarket.offers.length <= 8, 'mercado de préstamos acotado');
@@ -182,34 +194,109 @@ if (g5) {
 }
 
 // =====================================================================
-// 6. Negociación real y Pacto Sagrado
+// 6. Negociación real y Pacto Sagrado (frontera adyacente de verdad)
 // =====================================================================
 console.log('--- 6. Propuestas, aceptación y bloqueo de ataques ---');
+// Par de casillas llanas vecinas: al asignarles dueños 0/1 hay frontera real
+// (antes se firmaba entre capitales lejanas y no había frontera que sellar,
+// así que "la frontera queda sellada" fallaba o se omitía según la semilla).
+function borderPair(g) {
+  for (const c of g.cells) {
+    if (!c || c.t !== HF.T.LLANO || c.cap || c.u) continue;
+    for (const nb of HF.nbs(g, c.i)) {
+      const n = g.cells[nb];
+      if (n && n.t === HF.T.LLANO && !n.cap && !n.u) return [c, n];
+    }
+  }
+  return null;
+}
+function adjacentOwners(g, a, b) {
+  let k = 0;
+  for (const c of g.cells) {
+    if (!c || (c.o !== a && c.o !== b)) continue;
+    for (const nb of HF.nbs(g, c.i)) {
+      const n = g.cells[nb];
+      if (n && (n.o === a || n.o === b) && n.o !== c.o) k++;
+    }
+  }
+  return k;
+}
+// Rival claramente proclive (confianza 95, sin amenaza): la aceptación es
+// determinista (willingness >= 90), no depende de la semilla.
+function signNAP(g) {
+  g.f[1].diplomacy.trustScores.set(0, 95);
+  g.f[1].diplomacy.threatMap.clear();
+  g.f[1].economy.net.gold = -60;
+  return HF.Diplomacy.proposeTreaty(g, 0, 1, HF.TREATY_TYPES.NAP, {
+    duration: 10, borderLock: true, visionSharing: true, breakPenalty: 0
+  });
+}
+
 let g6 = newGame(2024);
-// Hacer al rival claramente proclive: confianza alta y sin NAP previo.
-g6.f[1].diplomacy.trustScores.set(0, 95);
-g6.f[1].diplomacy.threatMap.clear();
-g6.f[1].economy.net.gold = -60;
-const prop = HF.Diplomacy.proposeTreaty(g6, 0, 1, HF.TREATY_TYPES.NAP, {
-  duration: 10, borderLock: true, visionSharing: true, breakPenalty: 0
-});
+const pair6 = borderPair(g6);
+ok(!!pair6, 'hay un par de casillas vecinas para la frontera');
+const [cellA, cellB] = pair6;
+cellA.o = 0; cellB.o = 1;
+HF.Diplomacy.ensureCells(g6);
+ok(adjacentOwners(g6, 0, 1) > 0, 'los territorios 0 y 1 se tocan antes de firmar');
+ok(HF.canStep({ type: 'INF' }, cellB, g6.f[0]) && HF.canStep({ type: 'INF' }, cellA, g6.f[1]),
+  'antes de firmar, canStep deja cruzar la frontera');
+const prop = signNAP(g6);
 ok(prop.success === true, 'la propuesta se crea');
-ok(prop.status === 'active' || prop.status === 'rejected',
-  'la IA responde en el acto (estado: ' + prop.status + ')');
-if (prop.status === 'active') {
-  ok(HF.Diplomacy.hasActiveNAP(g6, 0, 1), 'el PNA queda activo');
-  const atk = HF.Diplomacy.canAttack(g6, 0, 1, 0, 1);
-  ok(atk.allowed === false, 'el Pacto Sagrado bloquea el ataque');
-  ok(/Pacto|PNA/.test(atk.reason), 'el motivo explica el tratado (' + atk.reason + ')');
-  const blocked = g6.cells.some(c => c && c.borderControl && c.borderControl.napLocked);
-  ok(blocked, 'la frontera queda sellada en el mapa');
-  const bef = HF.Diplomacy.threatOf(g6, 0, 1);
-  HF.Diplomacy.updateThreatMap(g6, 0, true);
-  ok(HF.Diplomacy.threatOf(g6, 0, 1) <= bef + 1, 'el PNA reduce la amenaza percibida');
-  ok(HF.Diplomacy.breakTreaty(g6, prop.treatyId, 0).success === false,
-    'un Pacto Sagrado no se puede romper');
-} else {
-  console.log('(informativo) la IA rechazó el PNA: se omite el bloqueo de frontera');
+ok(prop.status === 'active', 'la IA acepta el PNA (estado: ' + prop.status + ')');
+ok(HF.Diplomacy.hasActiveNAP(g6, 0, 1), 'el PNA queda activo');
+const atk = HF.Diplomacy.canAttack(g6, 0, 1, cellA.i, cellB.i);
+ok(atk.allowed === false, 'el Pacto Sagrado bloquea el ataque');
+ok(/Pacto|PNA/.test(atk.reason), 'el motivo explica el tratado (' + atk.reason + ')');
+ok(cellA.borderControl.napLocked && cellB.borderControl.napLocked,
+  'la frontera real queda sellada en ambas casillas');
+ok(!HF.canStep({ type: 'INF' }, cellB, g6.f[0]) && !HF.canStep({ type: 'INF' }, cellA, g6.f[1]),
+  'canStep bloquea cruzar la frontera sellada en ambos sentidos');
+const bef = HF.Diplomacy.threatOf(g6, 0, 1);
+HF.Diplomacy.updateThreatMap(g6, 0, true);
+ok(HF.Diplomacy.threatOf(g6, 0, 1) <= bef + 1, 'el PNA reduce la amenaza percibida');
+ok(HF.Diplomacy.breakTreaty(g6, prop.treatyId, 0).success === false,
+  'un Pacto Sagrado no se puede romper');
+ok(cellA.borderControl.napLocked && cellB.borderControl.napLocked,
+  'el intento de ruptura no desella la frontera');
+
+// 6b. Firmar SIN frontera y tocarse después: la expansión (reclutar en una
+// casilla neutral pegada al socio del PNA) debe re-sellar en el acto.
+console.log('--- 6b. Territorios que se tocan tras firmar el PNA ---');
+let g6b = newGame(2025);
+ok(adjacentOwners(g6b, 0, 1) === 0, 'al firmar, los territorios 0 y 1 aún no se tocan');
+const propB = signNAP(g6b);
+ok(propB.status === 'active', 'PNA firmado sin frontera común');
+ok(!g6b.cells.some(c => c && c.borderControl && c.borderControl.napLocked),
+  'sin frontera común no hay casillas selladas');
+// Casilla neutral llana pegada a territorio del socio (1), con un vecino
+// convertible en ciudad propia (0) abastecida desde la que reclutar en ella.
+let found6b = null;
+for (const A of g6b.cells) {
+  if (!A || A.o !== -1 || A.t !== HF.T.LLANO || A.u || A.b === HF.B.ARBOL || A.trap != null) continue;
+  const nbs = HF.nbs(g6b, A.i).map(i => g6b.cells[i]).filter(Boolean);
+  const B = nbs.find(n => n.o === 1 && n.t === HF.T.LLANO);
+  const C = nbs.find(n => n !== B && n.t === HF.T.LLANO && !n.cap);
+  if (B && C) { found6b = { A, B, C }; break; }
+}
+ok(!!found6b, 'hay casilla neutral de expansión pegada al socio del PNA');
+if (found6b) {
+  const { A, B, C } = found6b;
+  C.o = 0; C.b = HF.B.CIUDAD; C.cap = 0; C.u = null;
+  HF.supply(g6b);
+  for (const k in g6b.f[0].stock) {
+    g6b.f[0].stock[k].gold = 500; g6b.f[0].stock[k].food = 500;
+    g6b.f[0].stock[k].wood = 500; g6b.f[0].stock[k].iron = 500;
+  }
+  g6b.cur = 0;
+  ok(HF.recruitCells(g6b, 'INF').indexOf(A.i) >= 0, 'la casilla neutral es reclutable (expansión real)');
+  ok(HF.canStep({ type: 'INF' }, B, g6b.f[0]), 'antes de expandirse, canStep aún deja pisar al socio');
+  const rec = HF.recruit(g6b, 'INF', A.i);
+  ok(rec.ok === true && A.o === 0, 'reclutar ocupa la casilla neutral (los territorios ya se tocan)');
+  ok(A.borderControl.napLocked && B.borderControl.napLocked,
+    'la nueva frontera se sella en el acto, sin esperar al turno siguiente');
+  ok(!HF.canStep({ type: 'INF' }, B, g6b.f[0]) && !HF.canStep({ type: 'INF' }, A, g6b.f[1]),
+    'canStep bloquea la frontera recién creada en ambos sentidos');
 }
 
 // =====================================================================
@@ -285,30 +372,127 @@ if (loan) {
 console.log('--- 9. Un fallo diplomático no detiene el fin de turno ---');
 let g9 = newGame(606);
 const turnBefore = g9.turn;
+const faultsBefore = g9.aiFaults || 0;
+const dipBefore = (HF.dipFaults()['threatMap roto a propósito'] || 0);
 const realThreat = HF.Diplomacy.updateThreatMap;
 HF.Diplomacy.updateThreatMap = () => { throw new Error('threatMap roto a propósito'); };
 const crash = seq(0, () => { HF.endTurn(g9, HF.aiPlay); });
 HF.Diplomacy.updateThreatMap = realThreat;
 ok(crash === null, 'HF.endTurn no propaga la excepción' + (crash ? ' (' + crash.message + ')' : ''));
 ok(g9.turn === turnBefore + 1, 'el turno avanza igualmente (' + turnBefore + ' → ' + g9.turn + ')');
-ok(g9.aiFaults > 0, 'el fallo queda contabilizado en g.aiFaults (' + g9.aiFaults + ')');
-ok(/threatMap roto/.test(JSON.stringify(HF.dipFaults())), 'el fallo queda registrado para diagnóstico');
+ok(g9.aiFaults > faultsBefore, 'el fallo diplomático mueve g.aiFaults (' + faultsBefore + ' → ' + g9.aiFaults + ')');
+ok((HF.dipFaults()['threatMap roto a propósito'] || 0) > dipBefore,
+  'el fallo queda registrado para diagnóstico en HF.dipFaults()');
+ok(g9.aiFaults - faultsBefore === (HF.dipFaults()['threatMap roto a propósito'] || 0) - dipBefore,
+  'g.aiFaults y dipFaults cuentan lo mismo (un solo punto de conteo, sin doble)');
 const e9 = play(g9, 3);
 ok(e9.length === 0, '3 turnos más sin errores tras restaurar la IA');
 
 // =====================================================================
-// 10. Pantalla
+// 10. Pantalla (DOM simulado de verdad: botones enlazados, no solo HTML)
 // =====================================================================
 console.log('--- 10. Pantalla de diplomacia ---');
+// Elemento mínimo pero honesto: al asignar innerHTML se parsean los
+// button/select/input reales del HTML generado (id, data-*, value, checked)
+// y querySelector(All) busca sobre ellos. Así bindPanel enlaza los botones
+// de verdad y pulsar uno ejecuta su onclick, igual que en el navegador.
+// (Antes el host era un objeto sin querySelector: bindPanel lanzaba, el
+// catch lo registraba en dipFaults y la sección pasaba mirando solo el HTML.)
+function fakeEl(html) {
+  const el = {
+    nodeType: 1, _html: '', _kids: [], dataset: {}, onclick: null,
+    classList: { _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); },
+      contains(c) { return this._s.has(c); } },
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+    querySelectorAll(sel) {
+      const m = sel.match(/^#([\w-]+)$/) || sel.match(/^\[data-([\w-]+)(?:="([^"]*)")?\]$/);
+      if (!m) return [];
+      if (sel[0] === '#') return this._kids.filter(k => k.id === m[1]);
+      const key = m[1].replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+      return this._kids.filter(k => k.dataset[key] != null && (m[2] == null || k.dataset[key] === m[2]));
+    },
+    click() { if (typeof this.onclick === 'function') this.onclick(); }
+  };
+  Object.defineProperty(el, 'innerHTML', {
+    get() { return this._html; },
+    set(v) {
+      this._html = String(v); this._kids = [];
+      const tagRe = /<(button|select|input)\b([^>]*)>/g;
+      let t;
+      while ((t = tagRe.exec(this._html))) {
+        const kid = fakeEl('');
+        kid.tagName = t[1].toUpperCase();
+        const attrs = t[2];
+        const id = attrs.match(/\bid="([^"]*)"/); if (id) kid.id = id[1];
+        const val = attrs.match(/\bvalue="([^"]*)"/); kid.value = val ? val[1] : '';
+        kid.checked = /\bchecked\b/.test(attrs);
+        const dre = /\bdata-([\w-]+)="([^"]*)"/g; let d;
+        while ((d = dre.exec(attrs))) {
+          kid.dataset[d[1].replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = d[2];
+        }
+        // Un <select> vale su primera opción (o la marcada selected).
+        if (kid.tagName === 'SELECT') {
+          const rest = this._html.slice(tagRe.lastIndex).split('</select>')[0];
+          const opts = Array.from(rest.matchAll(/<option\b([^>]*)>/g));
+          const sel = opts.find(o => /\bselected\b/.test(o[1])) || opts[0];
+          const ov = sel && sel[1].match(/\bvalue="([^"]*)"/);
+          kid.value = ov ? ov[1] : '';
+        }
+        this._kids.push(kid);
+      }
+    }
+  });
+  if (html) el.innerHTML = html;
+  return el;
+}
+// HF.modal/HF.closeModal/HF.toast como en el juego: modal pinta el HTML en un
+// elemento y llama al callback que enlaza sus botones.
+const modals = [];
+let modalClosed = 0;
+HF.toast = () => { };
+HF.closeModal = () => { modalClosed++; };
+HF.modal = (html, cb) => {
+  const m = fakeEl(html);
+  modals.push(m);
+  if (cb) cb(m);
+  return m;
+};
+
 const g10 = newGame(808);
 play(g10, 20);
-const host = { nodeType: 1, classList: { add() { } }, innerHTML: '' };
+const dipFaultsBefore10 = JSON.stringify(HF.dipFaults());
+const host = fakeEl('');
 const uiErr = seq(0, () => HF.DiplomacyUI.renderDiplomacyPanel(g10, 0, host));
 ok(uiErr === null, 'el panel se genera sin lanzar' + (uiErr ? ' (' + uiErr.message + ')' : ''));
 ok(/dip-panel/.test(host.innerHTML) && /Diplomacia/.test(host.innerHTML), 'el HTML del panel se construye');
 ok(/Relaciones/.test(host.innerHTML) && /Tratados activos/.test(host.innerHTML), 'incluye relaciones y tratados');
-ok(/data-act="nap"/.test(host.innerHTML), 'incluye acciones de negociación');
+const napBtns = host.querySelectorAll('[data-act="nap"]');
+ok(napBtns.length > 0, 'hay botones de proponer PNA en el panel (' + napBtns.length + ')');
+ok(napBtns.every(b => typeof b.onclick === 'function'),
+  'bindPanel enlazó los botones PNA de verdad (onclick asignado)');
+ok(host.querySelectorAll('[data-act]').every(b => typeof b.onclick === 'function'),
+  'todos los botones data-act del panel están enlazados');
+const closeBtn = host.querySelector('#dipClose');
+ok(!!closeBtn && typeof closeBtn.onclick === 'function', 'el botón de cerrar está enlazado');
+// Pulsar "Proponer PNA" debe abrir el formulario de propuesta vía HF.modal.
+const modalsBefore = modals.length;
+napBtns[0].click();
+ok(modals.length === modalsBefore + 1, 'pulsar PNA abre un modal (HF.modal llamado)');
+const form = modals[modals.length - 1];
+ok(!!form.querySelector('#dipTarget') && !!form.querySelector('#dipSend'),
+  'el modal es el formulario de propuesta (objetivo + enviar)');
+ok(typeof form.querySelector('#dipSend').onclick === 'function' &&
+   typeof form.querySelector('#dipCancel').onclick === 'function',
+  'los botones del formulario están enlazados');
+// Cancelar cierra y reabre el panel de diplomacia.
+form.querySelector('#dipCancel').click();
+ok(modalClosed > 0 && modals.length === modalsBefore + 2 &&
+   /dip-panel/.test(modals[modals.length - 1].innerHTML),
+  'cancelar cierra el formulario y vuelve al panel');
+ok(JSON.stringify(HF.dipFaults()) === dipFaultsBefore10,
+  'la pantalla no registró ningún fallo interno (dipFaults sin cambios)');
 
+// Overlay PNA sobre frontera real sellada (partida fresca determinista).
 let strokes = 0;
 const ctx = {
   save() { }, restore() { }, setLineDash() { }, beginPath() { }, moveTo() { }, lineTo() { },
@@ -316,28 +500,19 @@ const ctx = {
   measureText: () => ({ width: 8 }),
   createLinearGradient: () => ({ addColorStop() { } })
 };
+const g10b = newGame(809);
+const pair10 = borderPair(g10b);
+pair10[0].o = 0; pair10[1].o = 1;
+const prop10 = signNAP(g10b);
+ok(prop10.status === 'active' && pair10[0].borderControl.napLocked,
+  'PNA con frontera real para el overlay');
 const board = {
-  colors: g10.f.map(f => f.color), size: 24, cam: { z: 1 }, W: 900, H: 700, fogMap: null,
+  colors: g10b.f.map(f => f.color), size: 24, cam: { z: 1 }, W: 900, H: 700, fogMap: null,
   pos: c => [c.q * 10, c.r * 10], toScreen: (x, y) => [x + 400, y + 300]
 };
-const gNAPs = HF.Diplomacy.getAllActive(g10).filter(t => t.type === HF.TREATY_TYPES.NAP && t.napTerms.borderLock);
-if (gNAPs.length) {
-  const ov = seq(0, () => HF.DiplomacyUI.drawNAPBorderOverlay(g10, ctx, board));
-  ok(ov === null, 'el overlay PNA se pinta sin lanzar' + (ov ? ' (' + ov.message + ')' : ''));
-  ok(strokes > 0, 'el overlay dibuja las fronteras selladas (' + strokes + ' hexágonos)');
-} else {
-  // Sin NAP en esta partida: se firma uno a la fuerza para probar el dibujo.
-  HF.Diplomacy.proposeTreaty(g10, 0, 1, HF.TREATY_TYPES.NAP, { duration: 10, borderLock: true, breakPenalty: 0 });
-  const anyNap = HF.Diplomacy.getAllActive(g10).some(t => t.type === HF.TREATY_TYPES.NAP);
-  if (anyNap) {
-    const ov = seq(0, () => HF.DiplomacyUI.drawNAPBorderOverlay(g10, ctx, board));
-    ok(ov === null, 'el overlay PNA se pinta sin lanzar');
-    ok(strokes > 0, 'el overlay dibuja las fronteras selladas (' + strokes + ' hexágonos)');
-  } else {
-    console.log('(informativo) sin NAP activo: no hay overlay que probar');
-    ok(true, 'el overlay se omite limpiamente sin tratados');
-  }
-}
+const ov = seq(0, () => HF.DiplomacyUI.drawNAPBorderOverlay(g10b, ctx, board));
+ok(ov === null, 'el overlay PNA se pinta sin lanzar' + (ov ? ' (' + ov.message + ')' : ''));
+ok(strokes > 0, 'el overlay dibuja las fronteras selladas (' + strokes + ' hexágonos)');
 
 // =====================================================================
 // Resumen

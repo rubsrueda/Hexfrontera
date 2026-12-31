@@ -89,7 +89,7 @@
     }
   };
 
-  HF.settings = () => Object.assign({ sound: true, vibrate: true, grid: true, speed: 1, lang: 'es', showIntroCrawl: true, showLoreIntro: true, nato: false }, HF.store.get('settings', {}));
+  HF.settings = () => Object.assign({ sound: true, vibrate: true, grid: true, speed: 1, lang: 'es', showIntroCrawl: true, nato: false }, HF.store.get('settings', {}));
   HF.vibrate = ms => { if (HF.settings().vibrate && G.navigator && navigator.vibrate) try { navigator.vibrate(ms); } catch (e) { } };
 
   // ---------- enlaces para compartir ----------

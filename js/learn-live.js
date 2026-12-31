@@ -146,6 +146,28 @@
   hook('bankTrade', 'bank', (a, r) => ({ give: a[2], get: a[3], qtyGiven: a[4], qtyGot: r.getQty != null ? r.getQty : null }));
   hook('loan', 'loan', () => ({}));
 
+  // Decisiones diplomáticas (HF.Diplomacy, cargada antes que learn-live):
+  // devuelven {success} en vez de {ok}. La firma del mercado no se anota
+  // como decisión del asiento en curso; la decisión fue pedir/ofrecer.
+  function hookDip(name, detailFn) {
+    const D = HF.Diplomacy;
+    if (!D || typeof D[name] !== 'function') return;
+    const orig = D[name];
+    D[name] = function (g) {
+      const before = g && g.cur;
+      const r = orig.apply(this, arguments);
+      if (r && r.success !== false && g && g.cur === before) {
+        record(g, 'diplomacy', detailFn ? detailFn(arguments, r) : { op: name });
+      }
+      return r;
+    };
+  }
+  hookDip('proposeTreaty', (a, r) => ({ op: 'propose', target: a[2], treatyType: a[3], status: r.status || null }));
+  hookDip('respondToTreaty', a => ({ op: 'respond', treatyId: a[1], response: a[3] }));
+  hookDip('breakTreaty', a => ({ op: 'break', treatyId: a[1] }));
+  hookDip('requestLoan', a => ({ op: 'requestLoan', amount: a[2], maxRate: a[3] }));
+  hookDip('offerLoan', a => ({ op: 'offerLoan', maxAmount: a[2], baseRate: a[3] }));
+
   const origCheckEnd = HF.checkEnd;
   if (typeof origCheckEnd === 'function') {
     HF.checkEnd = function (g) {

@@ -51,9 +51,9 @@
   const isNavigable = (g, c) => !!c && (c.t === T.MAR || (c.t === T.RIO && !isWinter(g)));
   const HEX = (a, b) => HF.hexDist(a, b);
 
-  function fail(where, e) {
+  function fail(where, e, g) {
     try {
-      if (HF.dipError) HF.dipError('ai.' + where, e);
+      if (HF.dipError) HF.dipError('ai.' + where, e, g);
       else if (typeof console !== 'undefined') console.error('[IA] ' + where + ':', e);
     } catch (_) { /* nunca romper el turno por un fallo de registro */ }
   }
@@ -110,7 +110,7 @@
     try {
       const p = HF.preview(g, f, comp);
       if (p && p.inc) return p;
-    } catch (e) { fail('preview', e); }
+    } catch (e) { fail('preview', e, g); }
     const inc = (() => { try { return HF.income(g, f, comp) || {}; } catch (e) { return {}; } })();
     return { inc: inc, upkeep: 0, upkeepGold: 0, loan: 0, netFood: (inc.food || 0), netGold: (inc.gold || 0) };
   }
@@ -1178,12 +1178,12 @@
         ctx.territoryTarget = plan.territory;
         ctx.expandBias = plan.expand;
       }
-    } catch (e) { fail('mapa', e); }
+    } catch (e) { fail('mapa', e, g); }
 
     // Raids de corte: una unidad barata puede sacrificarse para romper el
     // cordón logístico rival. Se calcula antes del plan naval para que también
     // inspire un desembarco de castigo.
-    try { planRaids(g, me, ctx); } catch (e) { fail('raids', e); }
+    try { planRaids(g, me, ctx); } catch (e) { fail('raids', e, g); }
 
     // Objetivo de asedio: la ciudad rival más cercana a nuestras tropas. La IA
     // lleva allí al Asedio y fusiona infantería para superar la Defensa 2 de
@@ -1245,7 +1245,7 @@
         ctx.contactTurn = f._aiContactTurn;
       }
       ctx.chokeReady = g.turn >= 10 && !!ctx.contactTurn;
-    } catch (e) { fail('contact', e); }
+    } catch (e) { fail('contact', e, g); }
 
     // ¿El frente terrestre está bloqueado por un bastión/ciudad rival?
     // Si lo está, la IA debe abrir un frente nuevo por mar en vez de
@@ -1259,16 +1259,16 @@
         for (let j = 0; j < ctx.myUnits.length; j++) near = Math.min(near, HEX(sc, g.cells[ctx.myUnits[j]]));
         if (near <= 8 && cellDefense(g, si, sc.u || null) >= 4) { ctx.landBlocked = true; break; }
       }
-    } catch (e) { fail('landBlocked', e); }
+    } catch (e) { fail('landBlocked', e, g); }
 
-    try { ctx.naval = navalPlan(g, me, ctx); } catch (e) { fail('navalPlan', e); ctx.naval = emptyNaval(); }
-    try { computeChoke(g, me, ctx); } catch (e) { fail('choke', e); ctx.choke = new Uint8Array(g.cells.length); ctx.chokeActive = false; }
-    try { ctx.guard = buildGuardMap(g, me, ctx); } catch (e) { fail('guard', e); ctx.guard = Object.create(null); }
+    try { ctx.naval = navalPlan(g, me, ctx); } catch (e) { fail('navalPlan', e, g); ctx.naval = emptyNaval(); }
+    try { computeChoke(g, me, ctx); } catch (e) { fail('choke', e, g); ctx.choke = new Uint8Array(g.cells.length); ctx.chokeActive = false; }
+    try { ctx.guard = buildGuardMap(g, me, ctx); } catch (e) { fail('guard', e, g); ctx.guard = Object.create(null); }
     // Fase A: medición de ritmo. Se calcula al final para tener ya el rival,
     // el contacto, el plan de mapa y las guarniciones. Solo lectura.
-    try { ctx.metrics = buildMetrics(g, me, ctx); } catch (e) { fail('metrics', e); ctx.metrics = null; }
+    try { ctx.metrics = buildMetrics(g, me, ctx); } catch (e) { fail('metrics', e, g); ctx.metrics = null; }
     // Fase B: reacción estratégica moderada basada en métricas (no altera Fase A).
-    try { applyPhaseB(g, me, ctx); } catch (e) { fail('phaseB', e); }
+    try { applyPhaseB(g, me, ctx); } catch (e) { fail('phaseB', e, g); }
     return ctx;
   }
 
@@ -2137,7 +2137,7 @@
     if (guardedHome && best.kind === 'atk' && HEX(g.cells[best.to], g.cells[ci]) <= 1) {
       const atk = g.cells[best.to] && g.cells[best.to].u;
       if (atk && atk.owner === me && atk.mv > 0 && (!g.cells[ci].u || g.cells[ci].u.owner === me)) {
-        try { HF.act(g, best.to, ci, 'move'); } catch (e) { fail('return', e); }
+        try { HF.act(g, best.to, ci, 'move'); } catch (e) { fail('return', e, g); }
       }
     }
     return true;
@@ -2154,7 +2154,7 @@
       const opt = HF.options(g, i).get(i);
       const has = opt && (opt.k === 'bridge' || (opt.alt && opt.alt.some(a => a.k === 'bridge')));
       if (!has) return;
-      try { HF.act(g, i, i, 'bridge'); } catch (e) { fail('puente', e); }
+      try { HF.act(g, i, i, 'bridge'); } catch (e) { fail('puente', e, g); }
     });
   }
 
@@ -2179,7 +2179,7 @@
         const i = list[k], c = g.cells[i];
         if (!c || !c.u || c.u.owner !== me || !HF.ready(c.u)) continue;
         try { if (actUnit(g, me, ctx, i, c.u)) acted = true; }
-        catch (e) { fail('actUnit', e); }
+        catch (e) { fail('actUnit', e, g); }
       }
       if (!acted) break;
     }
@@ -2189,7 +2189,7 @@
   // 7. Construcción: calzadas, provincias, bastiones y ciudades
   // =====================================================================
   function buildCandidates(g, b) {
-    try { return HF.buildCells(g, b) || []; } catch (e) { fail('buildCells', e); return []; }
+    try { return HF.buildCells(g, b) || []; } catch (e) { fail('buildCells', e, g); return []; }
   }
 
   function canPayBuild(g, f, b, ci, extraWood, extraOther) {
@@ -2624,7 +2624,7 @@
     if (!f.loan && (s.food || 0) <= 0 && net.netFood < 0) {
       const loanBias = HF.aiLearn ? HF.aiLearn.getLoanBias(g, f) : 1.0;
       if (loanBias > 0.9) {
-        try { HF.loan(g, cap.i); } catch (e) { fail('loan', e); }
+        try { HF.loan(g, cap.i); } catch (e) { fail('loan', e, g); }
       }
     }
     // Respuesta de emergencia ante cerco o desventaja crítica: si la capital está
@@ -2634,7 +2634,7 @@
     if (emergency && !f.loan && (s.gold || 0) < 40 && net.netGold < 0) {
       const loanBias = HF.aiLearn ? HF.aiLearn.getLoanBias(g, f) : 1.0;
       if (loanBias > 0.8) {
-        try { HF.loan(g, cap.i); } catch (e) { fail('loan.emergency', e); }
+        try { HF.loan(g, cap.i); } catch (e) { fail('loan.emergency', e, g); }
       }
     }
     if (emergency && (s.gold || 0) >= 45 && buy('food', 20, 6, 0)) { /* granero de emergencia */ }
@@ -3083,47 +3083,47 @@
     g._recentActionsAbs = [];
     g._aiActionSeq = (g._aiActionSeq || 0) + 1;
     // FASE 0.5: diplomacia (aislada: nunca puede impedir jugar el turno).
-    try { if (HF.aiDiplomacy) HF.aiDiplomacy(g, me); } catch (e) { fail('diplomacia', e); }
+    try { if (HF.aiDiplomacy) HF.aiDiplomacy(g, me); } catch (e) { fail('diplomacia', e, g); }
 
     let ctx = null;
-    try { ctx = analyze(g, me); } catch (e) { fail('analizar', e); }
+    try { ctx = analyze(g, me); } catch (e) { fail('analizar', e, g); }
     if (!ctx) return;
 
-    try { manageBank(g, me, ctx); } catch (e) { fail('banca', e); }
-    try { playUnits(g, me, ctx); } catch (e) { fail('unidades', e); }
-    try { macro(g, me, ctx); } catch (e) { fail('construccion', e); }
+    try { manageBank(g, me, ctx); } catch (e) { fail('banca', e, g); }
+    try { playUnits(g, me, ctx); } catch (e) { fail('unidades', e, g); }
+    try { macro(g, me, ctx); } catch (e) { fail('construccion', e, g); }
     // La obra puede haber creado un bastión nuevo: recalcular guarniciones
     // antes de la segunda pasada para que alguien lo ocupe ese mismo turno.
     try { ctx.guard = buildGuardMap(g, me, ctx); } catch (e) { fail('guard2', e); }
-    try { recruit(g, me, ctx); } catch (e) { fail('reclutamiento', e); }
+    try { recruit(g, me, ctx); } catch (e) { fail('reclutamiento', e, g); }
     try { playUnits(g, me, ctx); } catch (e) { fail('unidades2', e); }
-    try { engineerBridges(g, me, ctx); } catch (e) { fail('puentes', e); }
-    try { playShips(g, me, ctx); } catch (e) { fail('naval', e); }
+    try { engineerBridges(g, me, ctx); } catch (e) { fail('puentes', e, g); }
+    try { playShips(g, me, ctx); } catch (e) { fail('naval', e, g); }
 
     // Microtáctica diplomática pre-expiración de PNA.
     if (HF.DiplomacyAI && HF.DiplomacyAI.aiPreExpirationPositioning) {
-      try { HF.DiplomacyAI.aiPreExpirationPositioning(g, me); } catch (e) { fail('preExpiracion', e); }
+      try { HF.DiplomacyAI.aiPreExpirationPositioning(g, me); } catch (e) { fail('preExpiracion', e, g); }
     }
   };
 
   // Utilidades expuestas para pruebas, depuración y futuras pantallas de IA.
   HF.aiAnalysis = function (g, me) {
-    try { return analyze(g, me); } catch (e) { fail('analysis', e); return null; }
+    try { return analyze(g, me); } catch (e) { fail('analysis', e, g); return null; }
   };
   HF.aiThreat = function (g, me) {
-    try { return buildThreat(g, me); } catch (e) { fail('threat', e); return null; }
+    try { return buildThreat(g, me); } catch (e) { fail('threat', e, g); return null; }
   };
   HF.aiNavalPlan = function (g, me) {
-    try { return navalPlan(g, me, analyze(g, me)); } catch (e) { fail('navalPlan', e); return null; }
+    try { return navalPlan(g, me, analyze(g, me)); } catch (e) { fail('navalPlan', e, g); return null; }
   };
   HF.aiChopPriority = function (g, me) {
-    try { return chopPriority(g, me, analyze(g, me)); } catch (e) { fail('chop', e); return []; }
+    try { return chopPriority(g, me, analyze(g, me)); } catch (e) { fail('chop', e, g); return []; }
   };
   HF.aiCutValue = function (g, me, to) {
     try {
       const ctx = { me, cutCache: Object.create(null), cutDetail: Object.create(null) };
       return cutInfo(g, ctx, to).v;
-    } catch (e) { fail('cut', e); return 0; }
+    } catch (e) { fail('cut', e, g); return 0; }
   };
   // Informe compacto para depurar una partida en curso (se copia desde la
   // consola del navegador y se comparte; no modifica el estado).
@@ -3172,7 +3172,7 @@
         raid,
         faults: (() => { try { return Object.keys(HF.dipFaults ? HF.dipFaults() : {}); } catch (e) { return ['?']; } })()
       };
-    } catch (e) { fail('report', e); return { error: String(e && e.message || e) }; }
+    } catch (e) { fail('report', e, g); return { error: String(e && e.message || e) }; }
   };
   HF.waterField = waterField;
   HF.navStep = navStep;

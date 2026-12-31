@@ -101,7 +101,7 @@ function boot(opts) {
   ok(collapsed.includes('data-pick="mine:0"'), 'la tarjeta es seleccionable');
 
   const open = HF.mapsCardHTML(mine, { tab: 'mine', sel: 'mine:0' });
-  ok(open.includes('class="card sel"'), 'la tarjeta seleccionada se resalta');
+  ok(open.includes('class="sec-card active"'), 'la tarjeta seleccionada se resalta');
   ok(open.includes('data-act="play"') && open.includes('data-act="edit"') && open.includes('data-act="share"'), 'desplegada ofrece jugar, editar y compartir');
   ok(open.includes('data-act="del"'), 'mis mapas incluyen eliminar');
 

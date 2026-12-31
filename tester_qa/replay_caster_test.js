@@ -37,6 +37,10 @@ for (const f of ['util.js', 'config.js', 'data.js', 'i18n.js', 'links.js', 'repl
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', f), 'utf8'), sandbox);
 }
 const HF = sandbox.HF;
+// HF.replayStart (js/replay.js) exige HF.startTurn sin foto inicial y
+// HF.supply con foto; ambos viven en engine.js, que esta prueba no carga.
+HF.startTurn = () => { };
+HF.supply = () => { };
 
 function mkF(name, extra) {
   return Object.assign({
@@ -80,7 +84,12 @@ const expansionLine = HF.replayCaster.lineFor('es', {
 });
 ok(/2 ciudades/.test(expansionLine) && /80/.test(expansionLine) && /40/.test(expansionLine) && /15/.test(expansionLine) && /6 tropas/.test(expansionLine), 'o relato de expansión di cidades e recursos ao peche');
 ok(/5 hexágonos/.test(expansionLine) && /135 recursos/.test(expansionLine), 'o relato usa os totais de hexágonos e recursos');
+ok(/80 de oro/.test(expansionLine) && /40 de comida/.test(expansionLine) && /15 de madera/.test(expansionLine), 'o relato es desglosa ouro, comida e madeira');
 ok(/4 bajas/.test(expansionLine), 'o relato de expansión di as unidades perdidas no turno');
+const expansionLineEn = HF.replayCaster.lineFor('en', {
+  type: 'expansion', actor: 'Ana', gain: 4, cities: 2, gold: 80, food: 40, wood: 15, units: 6, hexes: 5, recursos: 135, perdidas: 4, at: 1
+});
+ok(/80 gold/.test(expansionLineEn) && /40 food/.test(expansionLineEn) && /15 wood/.test(expansionLineEn), 'o relato en desglosa gold, food e wood');
 
 // ---------------------------------------------------------------------------
 // 2. Instantánea: recursos, cidades, puntos clave e unidades
@@ -213,7 +222,21 @@ ok(cues.length === 1 && cues[0].type === 'cityFall' && cues[0].at === 1, 'buildC
 HF.newGame = () => baseGame();
 HF.replayApply = (g, t) => { g.over = { winner: 0, won: true, reason: 'Dominación' }; g.turn = 18; };
 cues = HF.replayCaster.buildCues({ setup: {}, log: [[1, 0, 1]] });
-ok(cues.length === 1 && cues[0].type === 'finalSummary' && cues[0].at === 1, 'buildCues pecha co resumo final');
+ok(cues.length === 1 && cues[0].type === 'finalSummary' && cues[0].at === 1 && !cues.failed, 'buildCues pecha co resumo final');
+
+// Payload corrupto: a indexación falla e debe sinalarse (cues.failed), non
+// devolver un [] que pareza unha partida sen fitos.
+ok(HF.replayCaster.buildCues(null).failed === true, 'buildCues sinala fallo sen payload');
+ok(HF.replayCaster.buildCues({ setup: {}, log: 'corrupto' }).failed === true, 'buildCues sinala fallo co log corrupto');
+HF.newGame = () => baseGame();
+HF.replayApply = (g, t) => {
+  if (t[0] === 9) throw new Error('acción corrupta');
+  if (t[0] === 1) g.cells[1] = mkCell(0, { b: HF.B.CIUDAD, cap: true, u: { owner: 0, type: 'INF', tier: 1 } });
+};
+cues = HF.replayCaster.buildCues({ setup: {}, log: [[1, 0, 1], [9, 9]] });
+ok(cues.failed === true && cues.length === 1 && cues[0].type === 'cityFall', 'buildCues conserva os cues parciais e sinala o fallo a metade do log');
+HF.newGame = () => { throw new Error('setup corrupto'); };
+ok(HF.replayCaster.buildCues({ setup: {}, log: [[1, 0, 1]] }).failed === true, 'buildCues sinala fallo se non pode arrancar a simulación');
 
 // ---------------------------------------------------------------------------
 // 7. Voz sintética: idioma, ton, velocidade, mute e cancelamento
@@ -297,6 +320,30 @@ voice.speak('hola', { rate: 1.2, pitch: 1.3 }).then(() => {
       ok(Math.abs(c.rate - 1.4) < 0.01, 'setRate garda a velocidade');
       c.destroy();
       ok(true, 'destroy limpa o caster');
+    });
+  }).then(() => {
+    // Payload corrupto: _indexed non queda true e o caster non queda mudo en
+    // silencio; observe() detecta en vivo coas instantáneas de replay.js.
+    HF.newGame = () => { throw new Error('setup corrupto'); };
+    let badPauses = 0;
+    const bad = HF.replayCaster.create({
+      payload: { setup: {}, log: [[1, 0, 1]] },
+      lang: 'es',
+      onPause: () => { badPauses++; }
+    });
+    return wait(10).then(() => {
+      ok(bad._indexed === false && bad.cues.length === 0, 'con payload corrupto _indexed queda false');
+      const beforeSnap = HF.replayCaster.snapshot(baseGame());
+      const afterGame = baseGame();
+      afterGame.cells[1] = mkCell(0, { b: HF.B.CIUDAD, cap: true, u: { owner: 0, type: 'INF', tier: 1 } });
+      const afterSnap = HF.replayCaster.snapshot(afterGame);
+      const spokenBefore = spoken.length;
+      bad.observe(1, beforeSnap, afterSnap, null, [1, 0, 1]);
+      return wait(10).then(() => {
+        ok(badPauses === 1 && spoken.length > spokenBefore && /Ana|Boris/.test(spoken[spoken.length - 1].text),
+          'con payload corrupto o caster relata en vivo, non queda mudo');
+        bad.destroy();
+      });
     });
   });
 }).then(() => {

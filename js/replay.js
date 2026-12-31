@@ -89,8 +89,42 @@
     else if (t[0] === 11) r = HF.bankTradeLegacy(g, t[1], t[2], t[3], t[4]); // qty antigua
     else if (t[0] === 12) r = HF.bankTrade(g, t[1], t[2], t[3], t[4]); // qty = entregado
     else if (t[0] === 13) r = HF.deleteUnit(g, t[1]); // eliminar unidad propia
+    else if (t[0] === 14) r = HF.replayDiplomacy(g, t); // diplomacia: tratados y mercado de préstamos
     if (r && !r.ok) throw new Error(r.msg || 'acción no válida');
     return r;
+  };
+
+  // Entrada [14, op, …] del replayLog: decisión diplomática registrada en
+  // diplomacy.js (proponer/responder/romper tratado, publicar solicitud u
+  // oferta, y la firma de un préstamo del mercado que mueve el principal
+  // entre tesorerías). Se reaplica con la misma API que la produjo; si en
+  // la repetición no se puede reproducir (p. ej. la propuesta ya existe),
+  // es un error de reconstrucción y se cuenta como tal, no se tapa.
+  HF.replayDiplomacy = function (g, t) {
+    const D = HF.Diplomacy;
+    if (!D) return { ok: false, msg: 'Diplomacia no cargada' };
+    const op = t[1];
+    let r = null;
+    if (op === 'propose') r = D.proposeTreaty(g, t[2], t[3], t[4], t[5] || {});
+    else if (op === 'respond') {
+      r = D.respondToTreaty(g, t[2], t[3], t[4], t[5] || undefined);
+      // Aceptar un comercio sin ruta viable devuelve success:false pero
+      // muta el estado igual que en la partida real: reproducido, no error.
+      if (r && ['active', 'rejected', 'negotiating'].indexOf(r.status) >= 0) return { ok: true, status: r.status };
+      return { ok: false, msg: 'Respuesta diplomática no reproducible (' + (r && r.status) + ')' };
+    }
+    else if (op === 'break') r = D.breakTreaty(g, t[2], t[3]);
+    else if (op === 'requestLoan') r = D.requestLoan(g, t[2], t[3], t[4], t[5], t[6]);
+    else if (op === 'offerLoan') r = D.offerLoan(g, t[2], t[3], t[4], t[5] == null ? undefined : t[5]);
+    else if (op === 'loan') {
+      const treaty = D._createLoan(g, t[2], t[3], t[4], t[5], t[6]);
+      if (!treaty) return { ok: false, msg: 'Préstamo del mercado no reproducible (prestamista sin oro)' };
+      if (D._consumeMarket) D._consumeMarket(g, t[7], t[8], t[3], t[2]);
+      return { ok: true, treatyId: treaty.id };
+    }
+    else return { ok: false, msg: 'Acción diplomática desconocida: ' + op };
+    if (!r || r.success === false) return { ok: false, msg: (r && r.message) || ('Diplomacia no reproducible: ' + op) };
+    return { ok: true, status: r.status };
   };
 
   // Arranque exacto de una repetición, compartido por el visor, el caster

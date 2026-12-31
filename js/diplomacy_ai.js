@@ -279,7 +279,7 @@
         } catch (e) { /* mercado opcional */ }
       }
     } catch (e) {
-      try { if (HF.dipError) HF.dipError('aiDiplomacyPhase', e); } catch (_) { /* no romper */ }
+      try { if (HF.dipError) HF.dipError('aiDiplomacyPhase', e, g); } catch (_) { /* no romper */ }
     }
   }
 
@@ -307,7 +307,7 @@
         moves += positionForAttack(g, me, other, 3 - moves);
       }
     } catch (e) {
-      try { if (HF.dipError) HF.dipError('aiPreExpirationPositioning', e); } catch (_) { /* no romper */ }
+      try { if (HF.dipError) HF.dipError('aiPreExpirationPositioning', e, g); } catch (_) { /* no romper */ }
     }
   }
 
@@ -350,25 +350,25 @@
     // Compatibilidad con llamadas antiguas.
     evaluateNAPNeed: function (g, factionId) {
       try { return HF.Diplomacy.evaluateNAPNeed(g, factionId); }
-      catch (e) { if (HF.dipError) HF.dipError('evaluateNAPNeed', e); return { needed: false }; }
+      catch (e) { if (HF.dipError) HF.dipError('evaluateNAPNeed', e, g); return { needed: false }; }
     },
     evaluateLoanNeed: function (g, factionId) {
       try { return HF.Diplomacy.evaluateLoanNeed(g, factionId); }
-      catch (e) { if (HF.dipError) HF.dipError('evaluateLoanNeed', e); return { needed: false }; }
+      catch (e) { if (HF.dipError) HF.dipError('evaluateLoanNeed', e, g); return { needed: false }; }
     },
     evaluateTradeOpportunity: function (g, factionId) {
       try { return HF.Diplomacy.evaluateTradeOpportunity(g, factionId); }
-      catch (e) { if (HF.dipError) HF.dipError('evaluateTradeOpportunity', e); return { value: 0 }; }
+      catch (e) { if (HF.dipError) HF.dipError('evaluateTradeOpportunity', e, g); return { value: 0 }; }
     },
     estimateEnemyNAPWillingness: function (g, enemyId, ourId) {
       try { return HF.Diplomacy.willingness(g, enemyId, ourId, HF.TREATY_TYPES.NAP); }
-      catch (e) { if (HF.dipError) HF.dipError('estimateEnemyNAPWillingness', e); return 30; }
+      catch (e) { if (HF.dipError) HF.dipError('estimateEnemyNAPWillingness', e, g); return 30; }
     }
   };
 
   HF.aiDiplomacy = function (g, factionId) {
     try {
       if (HF.DiplomacyAI && HF.DiplomacyAI.aiDiplomacyPhase) HF.DiplomacyAI.aiDiplomacyPhase(g, factionId);
-    } catch (e) { if (HF.dipError) HF.dipError('aiDiplomacy', e); }
+    } catch (e) { if (HF.dipError) HF.dipError('aiDiplomacy', e, g); }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

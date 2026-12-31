@@ -71,7 +71,12 @@
         naps.push(t);
       }
       if (!naps.length) { borderCache = { key: '', borders: null }; return; }
-      const key = g.turn + '|' + naps.map(t => t.id + ':' + t.expiryTurn).join(',');
+      // La clave incluye las casillas selladas: si los territorios se tocan
+      // a mitad de turno, la frontera nueva debe pintarse sin esperar al
+      // turno siguiente (antes la caché por turno la escondía).
+      const locked = [];
+      for (const c of g.cells) if (c && c.borderControl && c.borderControl.napLocked) locked.push(c.i);
+      const key = g.turn + '|' + naps.map(t => t.id + ':' + t.expiryTurn).join(',') + '|' + locked.join(',');
       if (borderCache.key !== key) {
         const map = new Map();
         for (const t of naps) map.set(t.id, borderCellsBetween(g, t.factions[0], t.factions[1]));

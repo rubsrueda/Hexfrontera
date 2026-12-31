@@ -7,7 +7,8 @@
  *
  * Só texto interno para o motor de voz. NUNCA se pinta na pantalla.
  * Placeholders: {actor} {victim} {unit} {place} {turn} {gain} {key} {lost}
- *               {wcities} {lcities} {wgold} {wfood} {wwood}
+ *               {cities} {gold} {food} {wood} {units} {hexes} {recursos}
+ *               {perdidas} {wcities} {lcities} {wgold} {wfood} {wwood}
  *               {lgold} {lfood} {lwood} {wunits} {lunits}
  * =========================================================================== */
 (function (G) {
@@ -71,7 +72,7 @@
   const BANK = {
     es: {
       supply: ['¡Números rojos para {victim}! ¡Se le corta el suministro!'],
-      expansion: ['¡{actor} al cierre del turno suma {hexes} hexágonos y {recursos} recursos, con {cities} ciudades y {units} tropas; el turno deja {perdidas} bajas.'],
+      expansion: ['¡{actor} al cierre del turno suma {hexes} hexágonos y {recursos} recursos ({gold} de oro, {food} de comida, {wood} de madera), con {cities} ciudades y {units} tropas; el turno deja {perdidas} bajas.'],
       keyPoints: ['¡{actor} pone la directa sobre los recursos! {key} puntos clave bajo control: oro y madera para rato.'],
       siege: ['¡Ratonera! ¡{unit} de {victim} queda rodeada y sin salida!'],
       massacre: ['¡Masacre! ¡{unit} de {victim} desaparece del tablero por {actor}!'],
@@ -82,7 +83,7 @@
     },
     en: {
       supply: ['Red numbers for {victim}! The supply line is cut!'],
-      expansion: ['{actor} at the close of the turn they hold {hexes} hexes and {recursos} resources, with {cities} cities and {units} troops; leaves {perdidas} casualties.'],
+      expansion: ['{actor} at the close of the turn they hold {hexes} hexes and {recursos} resources ({gold} gold, {food} food, {wood} wood), with {cities} cities and {units} troops; leaves {perdidas} casualties.'],
       keyPoints: ['{actor} locks down the resources! {key} key points under control: gold and timber for days.'],
       siege: ['Mousetrap! {victim}’s {unit} is surrounded with no way out! There’s no escape!'],
       massacre: ['Massacre! {victim}’s {unit} is wiped off the board! {actor} leaves nothing behind!'],
