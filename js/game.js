@@ -289,8 +289,8 @@
       const q = HF.bankQuote(g, f, 'wood');
       const en = crisisEn();
       return q
-        ? `<span title="${en ? 'Bank: scarce wood sells dear' : 'Banca: la madera escasa se vende cara'}">🏦🪵1→${Math.round(q.rate * 10) / 10}💰</span>`
-        : `<span title="${en ? 'No wood income: the bank does not quote wood yet' : 'Sin ingreso de madera: la banca aún no la cotiza'}">🏦🪵—</span>`;
+        ? `<span style="display:inline-flex;flex-direction:column;align-items:center;line-height:1.15;white-space:nowrap" title="${en ? 'Bank: scarce wood sells dear' : 'Banca: la madera escasa se vende cara'}"><span>🏦</span><span>🪵1→${Math.round(q.rate * 10) / 10}💰</span></span>`
+        : `<span style="display:inline-flex;flex-direction:column;align-items:center;line-height:1.15;white-space:nowrap" title="${en ? 'No wood income: the bank does not quote wood yet' : 'Sin ingreso de madera: la banca aún no la cotiza'}"><span>🏦</span><span>🪵—💰</span></span>`;
     }
     function clearSel() { st.sel = -1; st.opts = new Map();
       if (HF.tutorialEvaluator && HF.tutorialEvaluator.setSelectedCell) HF.tutorialEvaluator.setSelectedCell(-1);
