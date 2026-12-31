@@ -1915,8 +1915,8 @@
         extra = `<div class="stars" style="font-size:28px;text-align:center">${'★'.repeat(res.stars)}${'☆'.repeat(3 - res.stars)}</div>
         <div class="small">★ Victoria<br>${g.turn <= m.par ? '★' : '☆'} En ≤ ${m.par} turnos<br>${res.stars === 3 || (res.stars === 2 && g.turn > m.par) ? '★' : '☆'} ${HF.CHTXT[m.challenge]}</div>`;
       }
-      if (g.mode === 'daily') extra = `<div style="text-align:center;font-size:20px">${res.official ? (won ? 'Resultado oficial ' + HF.medal(g.turn) : 'Intento oficial fallido') : 'Práctica (no cuenta)'}</div>`;
-      if (g.mode === 'problem' && HF.problemResult) {
+      if (g.mode === 'daily') extra = `<div style="text-align:center;font-size:20px">${res.official ? (won ? 'Resultado oficial ' + (res.medal || HF.dailyMedal(g, res.turnsUsed != null ? res.turnsUsed : g.turn)) : 'Intento oficial fallido') : 'Práctica (no cuenta)'}</div>`;
+      if ((g.mode === 'problem' || (g.meta && g.meta.problem)) && HF.problemResult) {
         const pr = HF.problemResult(g);
         extra = `<div style="text-align:center;font-size:20px">${pr.solved ? '🏆 Problema resuelto' : 'Problema no resuelto'} · ${pr.turnsUsed}/${pr.limit} turnos</div>` + extra;
       }
@@ -1944,7 +1944,7 @@
         <div class="dim small" style="text-align:center">Conquistadas ${s.captured} · Edificios ${s.built} · Deserciones ${s.deserts}</div><br>
         <button id="btnShareMap" class="pri" style="width:100%;margin-bottom:6px">🔗 Enlace corto del mapa</button>
         <button id="btnShareReplay" style="width:100%;margin-bottom:6px">🎬 Compartir Repetición</button>
-        ${g.mode === 'problem' ? '<button id="btnShareProblem" style="width:100%;margin-bottom:6px">♟️ Compartir problema y resultado</button>' : ''}
+        ${(g.mode === 'problem' || (g.meta && g.meta.problem)) ? '<button id="btnShareProblem" style="width:100%;margin-bottom:6px">♟️ Compartir problema y resultado</button>' : ''}
         <div class="dim small" style="text-align:center;margin:2px 0 6px">${HF.t('FB_PROMPT')}</div>
         <button id="btnFeedback" style="width:100%;margin-bottom:6px">💬 ${HF.t('FB_CTA')}</button>
         <div class="row"><button id="menu2" class="grow">Menú</button>${g.online ? '' : g.mode === 'campaign' && won && m.idx < 29 ? '<button id="nx" class="pri grow">Siguiente ▶</button>' : '<button id="again" class="pri grow">Repetir</button>'}</div>`, mm => {

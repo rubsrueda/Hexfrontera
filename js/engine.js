@@ -3353,6 +3353,7 @@
     o.fogMap = g.fogMap ? Array.from(g.fogMap) : null;
     if (g._customCells) o._customCells = g._customCells;
     if (g._replayInit) o._replayInit = g._replayInit;
+    if (g._problem) o._problem = g._problem;
     o.cells = g.cells.map(c => {
       if (!c) return null;
       const d = { i: c.i, q: c.q, r: c.r };
@@ -3441,6 +3442,7 @@
     g.fogMap = o.fogMap ? Int8Array.from(o.fogMap) : null;
     g._customCells = o._customCells || null;
     g._replayInit = o._replayInit || null;
+    g._problem = o._problem || null;
     g.supInit = false;
     HF.supply(g); g.supInit = true;
     HF.initStock(g);

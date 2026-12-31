@@ -75,18 +75,49 @@
   };
 
   // ---------- diario ----------
+  // Un solo reto diario, con pool de tipos: en un ciclo de 3 días salen
+  // dos problemas y una partida clásica de conquista. Los problemas base
+  // (js/problems-base.js, medidos por la IA) rotan en orden fijo barajado
+  // y no se repiten hasta agotarse: con 12, el ciclo completo dura 18 días.
+  // No hay pantalla ni botón aparte para problemas: son un tipo más del
+  // pool, con el mismo intento oficial, racha, medalla y ranking del día.
   const dkey = (d = new Date()) => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
   HF.dailyKey = dkey;
-  HF.dailySpec = () => {
-    const k = dkey(), r = HF.rng(k);
+  const dailyOrdinal = k => Math.floor(Date.UTC(Math.floor(k / 10000), Math.floor(k / 100) % 100 - 1, k % 100) / 86400000);
+  const dailyKeyOf = input => typeof input === 'number' ? input : dkey(input || new Date());
+  HF.dailySpec = input => {
+    const k = dailyKeyOf(input), r = HF.rng(k);
     return { mode: 'daily', seed: k, size: 'medium', n: 2 + r.int(2), biome: BIO[r.int(4)], fog: 'FULL', difficulty: 'normal', goal: { type: 'conquer' }, aiPreset: r.int(5), startRes: HF.CFG.start, meta: { daily: k } };
   };
   // Nombre de la crónica del día (estable por fecha) para el banner del Hub.
   const DAILY_NAMES = ['Asalto a la Brecha', 'La Última Calzada', 'Ceniza y Trigo', 'El Paso del Cuervo', 'Invierno de Hierro', 'La Corona Rota', 'Ríos de Sal', 'El Bastión del Alba'];
-  HF.dailyName = () => DAILY_NAMES[HF.rng(dkey()).int(DAILY_NAMES.length)];
+  HF.dailyChallenge = input => {
+    const k = dailyKeyOf(input), ordinal = dailyOrdinal(k), base = HF.problemBase || [];
+    const classic = { kind: 'conquer', key: k, spec: HF.dailySpec(k), problem: null,
+      name: DAILY_NAMES[HF.rng(k).int(DAILY_NAMES.length)] };
+    if (!base.length || !HF.problems || ordinal % 3 === 1) return classic;
+    // Orden fijo barajado de la base: mezcla tipos y dificultades sin
+    // depender del orden en que el generador los guardó.
+    const order = base.map((_, i) => i), r = HF.rng(0x32d1a1);
+    for (let i = order.length - 1; i > 0; i--) { const j = r.int(i + 1); [order[i], order[j]] = [order[j], order[i]]; }
+    const problemDay = Math.floor(ordinal / 3) * 2 + (ordinal % 3 === 2 ? 1 : 0);
+    const problem = base[order[problemDay % base.length]];
+    return { kind: 'problem', key: k, spec: null, problem, name: problem.title || 'Problema' };
+  };
+  HF.dailyName = input => HF.dailyChallenge(input).name;
   HF.dailyState = () => HF.store.get('daily_challenge', { date: 0, attempts: 0, best: null, medal: null, streak: 0, lastWin: 0, history: [] });
   const medal = t => t <= 12 ? '🥇' : t <= 18 ? '🥈' : '🥉';
   HF.medal = medal;
+  // Medalla del día según el tipo que tocó: la partida clásica conserva
+  // sus umbrales; el problema se mide contra su límite (sobrevivir el
+  // límite entero es oro: es el objetivo completo).
+  HF.dailyMedal = (g, turnsUsed) => {
+    const gl = (g && g.goal) || {};
+    if (gl.type !== 'problem') return medal(turnsUsed);
+    if (gl.kind === 'survive') return '🥇';
+    const limit = Math.max(1, gl.limit || turnsUsed || 1);
+    return turnsUsed <= Math.ceil(limit / 2) ? '🥇' : turnsUsed <= Math.ceil(limit * 0.8) ? '🥈' : '🥉';
+  };
 
   // ---------- puntuación HexScore (competencia asíncrona) ----------
   // Victoria + velocidad + eficiencia militar + economía − deserciones.
@@ -123,16 +154,24 @@
       const p = HF.campProgress(), idx = g.meta.idx;
       if (res.stars > (p.stars[idx] || 0)) { res.newStars = res.stars - (p.stars[idx] || 0); p.stars[idx] = res.stars; HF.store.set('campaign_progress', p); }
     }
-    if (g.mode === 'daily') {
+    if (g.mode === 'daily' || (g.meta && g.meta.daily)) {
       const d = HF.dailyState(), k = g.meta.daily;
+      // En un problema cuentan los turnos del intento, no el turno absoluto
+      // de la posición guardada; en la partida clásica, el turno de la partida.
+      const pr = g.goal && g.goal.type === 'problem' && HF.problemResult ? HF.problemResult(g) : null;
+      const turnsUsed = pr ? pr.turnsUsed : g.turn;
       if (d.date !== k) { d.date = k; d.attempts = 0; d.best = null; d.medal = null; }
       d.attempts++;
       res.official = d.attempts === 1;
+      res.turnsUsed = turnsUsed;
       if (res.official && won) {
-        d.best = g.turn; d.medal = medal(g.turn);
-        const y = new Date(); y.setDate(y.getDate() - 1);
-        d.streak = d.lastWin === dkey(y) ? d.streak + 1 : 1; d.lastWin = k;
-        d.history = [{ k, turn: g.turn, medal: d.medal }].concat(d.history).slice(0, 30);
+        d.best = turnsUsed; d.medal = HF.dailyMedal(g, turnsUsed);
+        const y = new Date(Date.UTC(Math.floor(k / 10000), Math.floor(k / 100) % 100 - 1, k % 100) - 86400000);
+        const yk = y.getUTCFullYear() * 10000 + (y.getUTCMonth() + 1) * 100 + y.getUTCDate();
+        d.streak = d.lastWin === yk ? d.streak + 1 : 1; d.lastWin = k;
+        d.history = [{ k, turn: turnsUsed, medal: d.medal, kind: pr ? 'problem' : 'conquer',
+          problemId: (g.meta && g.meta.problemId) || null, name: (g.meta && g.meta.name) || null }]
+          .concat(d.history).slice(0, 30);
       }
       res.medal = won ? (res.official ? d.medal : null) : null;
       HF.store.set('daily_challenge', d);
@@ -140,7 +179,7 @@
         const hero = g.f[0], surplus = (hero.gold || 0) + (hero.food || 0) + (hero.wood || 0);
         HF.cloud.submitDailyScore({
           date_key: k, player_id: HF.cloud.playerId(), tribe_name: hero.name || (HF.genTribeName ? HF.genTribeName() : 'Mi Tribu'),
-          turns: g.turn, surplus, crest: hero.crest || '', color_hex: hero.color || '#888888'
+          turns: turnsUsed, surplus, crest: hero.crest || '', color_hex: hero.color || '#888888'
         }).catch(() => { });
       }
     }

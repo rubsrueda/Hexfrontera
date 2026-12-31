@@ -17,6 +17,9 @@
  * y, si la nube responde, también como enlace corto (?problema=XXXXX)
  * reutilizando la tabla/RPC de enlaces cortos. La biblioteca persistente
  * es hf_problems (supabase/hf_problems.sql), aún sin aplicar.
+ * No hay botón ni pantalla de problemas: los base forman parte del pool
+ * del reto diario (js/progress.js) y un problema compartido se abre por
+ * su enlace o pegándolo en la pantalla del reto diario.
  * =========================================================================== */
 (function (G) {
   const HF = G.HF;
@@ -58,7 +61,8 @@
   // Posición -> partida jugable. Reconstruye con el log previo y convierte
   // el estado en intento del jugador: mismo log (para verificar), contador
   // de intento limpio y objetivo evaluándose desde este turno.
-  function makeGame(p) {
+  function makeGame(p, opts) {
+    opts = opts || {};
     const err = validate(p);
     if (err) throw new Error(err);
     const payload = JSON.parse(JSON.stringify(p.position));
@@ -68,11 +72,12 @@
       minTerritory: p.objective.minTerritory, startTurn: 9999 // se fija al llegar a la posición; antes no se evalúa
     };
     payload.setup.meta = { problem: true, problemId: p.id || null, name: p.title || 'Problema' };
+    if (opts.daily) payload.setup.meta.daily = opts.daily;
     const g = HF.replayStart(payload);
     let errors = 0;
     for (const t of payload.log) { try { HF.replayApply(g, t); } catch (e) { errors++; } }
     if (errors) throw new Error('La posición no se reconstruye (' + errors + ' errores)');
-    g.mode = 'problem';
+    g.mode = opts.daily ? 'daily' : 'problem';
     g.goal.startTurn = g.turn;
     g.meta = payload.setup.meta;
     g.over = null;
@@ -141,9 +146,9 @@
     return p;
   }
 
-  function play(p) {
+  function play(p, opts) {
     try {
-      HF.startGame(makeGame(p));
+      HF.startGame(makeGame(p, opts));
       return true;
     } catch (e) {
       console.error('[problemas]', e);
@@ -164,7 +169,8 @@
   }
 
   async function shareUrls(g) {
-    const p = (g && g._problem) || current;
+    const p = (g && g.kind === 'problem' ? g : (g && g._problem)) || current;
+    if (g && g.kind === 'problem') g = null;
     if (!p) return null;
     const code = await encode(p);
     let problemUrl = '';
@@ -198,7 +204,8 @@
   async function share(g) {
     const urls = await shareUrls(g);
     if (!urls) return HF.toast('No hay problema que compartir');
-    const p = (g && g._problem) || current;
+    const p = (g && g.kind === 'problem' ? g : (g && g._problem)) || current;
+    if (g && g.kind === 'problem') g = null;
     const res = g && g.over && HF.problemResult ? HF.problemResult(g) : null;
     const copy = txt => {
       try { navigator.clipboard.writeText(txt).then(() => HF.toast('Enlace copiado', 2400)); }
@@ -226,30 +233,4 @@
     current: () => current
   };
 
-  // Biblioteca inicial: los problemas base medidos por la IA.
-  if (HF.screen) HF.screen('problems', el => {
-    const list = HF.problems.base().slice().sort((a, b) => (b.difficulty.solveRate || 0) - (a.difficulty.solveRate || 0));
-    el.innerHTML = `<div class="screen">
-      <div class="hub-header"><button id="backHub">←</button><h1>Problemas</h1><span></span></div>
-      <div class="dim small" style="text-align:center;padding:0 12px">Posiciones guardadas con objetivo y límite de turnos, contra la IA. La dificultad está medida: la IA los juega y solo quedan los que resuelve a veces.</div>
-      <div style="padding:10px;display:grid;gap:8px;max-width:640px;margin:0 auto;width:100%">
-        ${list.map((p, i) => `<button class="card" data-p="${i}" style="text-align:left">
-          <b>♟️ ${HF.esc(p.title)}</b>
-          <div class="small">${HF.esc(objectiveText(p))}</div>
-          <div class="dim small">${HF.esc(difficultyText(p))}${p.difficulty && p.difficulty.medianTurns ? ' · mediana ' + p.difficulty.medianTurns + ' turnos' : ''} · autor: ${p.author === 'ia' ? 'IA' : HF.esc(p.authorName || 'jugador')}</div>
-        </button>`).join('') || '<div class="dim" style="text-align:center">Aún no hay problemas base.</div>'}
-        <div class="card">
-          <b>Abrir un problema compartido</b>
-          <textarea id="probCode" placeholder="Pega el enlace o el código" style="min-height:52px;margin-top:6px"></textarea>
-          <button id="probOpen" class="pri" style="width:100%;margin-top:6px">Jugar</button>
-        </div>
-      </div></div>`;
-    el.querySelector('#backHub').onclick = () => HF.go('hub');
-    el.querySelectorAll('[data-p]').forEach(b => b.onclick = () => play(list[+b.dataset.p]));
-    el.querySelector('#probOpen').onclick = async () => {
-      const code = el.querySelector('#probCode').value.trim();
-      if (!code) return HF.toast('Pega un enlace o código');
-      try { await openCode(code); } catch (e) { HF.toast(e.message || 'Problema no válido', 3200); }
-    };
-  });
 })(window);

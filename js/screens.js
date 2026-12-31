@@ -612,7 +612,6 @@
         ${save ? `<button class="big hub-action hub-action-continue" id="cont"><span class="hub-action-icon">➜</span><span class="hub-action-copy">${plain(HF.t('BTN_CONTINUE'))}<small>T${save.turn} · ${HF.esc(save.mode)}</small></span></button>` : ''}
         <button class="big art-big hub-action" id="camp"><img src="art/boton-reclutar.png" alt=""><span class="hub-action-copy">${plain(HF.t('BTN_CAMPAIGN'))}<small>★ ${HF.totalStars()}/90</small></span></button>
         <button class="big art-big hub-action" id="new"><img src="art/boton-construir.png" alt=""><span class="hub-action-copy">${plain(HF.t('BTN_NEW_GAME'))}</span></button>
-        <button class="big art-big hub-action" id="problems"><img src="art/boton-campana.png" alt=""><span class="hub-action-copy">Problemas<small>♟️ posiciones con objetivo</small></span></button>
       </div>
       <div class="dock">
         <button id="tribe" title="${HF.esc(tribe.name)}" aria-label="${HF.esc(tribe.name)}"><span class="dock-crest" style="border-color:${tribe.color}">${HF.crestHTML(tribe.crest, 30)}</span><span class="dock-name">${HF.t('DOCK_TRIBE')}</span></button>
@@ -629,7 +628,7 @@
       if (!r.ok) { HF.sfx('error'); HF.toast(r.msg); }
     });
     on('crashNo', () => { HF.crash.clear(); HF.sfx('click'); HF.go('hub'); });
-    on('camp', () => HF.go('campaign')); on('new', () => HF.go('newgame')); on('problems', () => HF.go('problems'));
+    on('camp', () => HF.go('campaign')); on('new', () => HF.go('newgame'));
     on('tribe', () => HF.go('tribe')); on('editor', () => HF.go('maps')); on('stats', () => HF.go('stats'));
     // delegación: garantiza que Ajustes responda aunque otro handler reemplace el onclick
     el.addEventListener('click', e => {
@@ -645,11 +644,13 @@
     // Banda diaria: queda integrada visualmente sobre el cielo sin ocultar el mapa.
     const cta = el.querySelector('#cta');
     if (cta) {
-      const daily = HF.dailySpec();
+      const daily = HF.dailyChallenge();
       const factionWord = HF.tx ? HF.tx('facciones · niebla completa') : 'facciones · niebla completa';
-      const dailyName = HF.dailyName ? HF.dailyName() : 'Reto diario';
       const start = doneToday ? HF.t('DAILY_PLAY_PRACTICE') : HF.t('DAILY_PLAY');
-      cta.innerHTML = `<div class="cta-banner"><img class="cta-parchment" src="art/boton-papiro.png" alt="" draggable="false"><div class="grow"><div class="cta-kicker">${HF.tx ? HF.tx('RETO DIARIO') : 'RETO DIARIO'}</div><b class="cta-title">${HF.esc(dailyName)}</b><div class="cta-sub">${HF.esc(HF.BIOMES[daily.biome].name)} · ${daily.n} ${HF.esc(factionWord)}</div></div><button id="daily" class="cta-go hub-metal-button">${HF.esc(start)}${doneToday ? '' : '<span class="art-dot">!</span>'}</button></div>`;
+      const sub = daily.kind === 'problem' && HF.problems
+        ? '♟️ ' + HF.problems.objectiveText(daily.problem) + ' · ' + HF.problems.difficultyText(daily.problem)
+        : HF.BIOMES[daily.spec.biome].name + ' · ' + daily.spec.n + ' ' + factionWord;
+      cta.innerHTML = `<div class="cta-banner"><img class="cta-parchment" src="art/boton-papiro.png" alt="" draggable="false"><div class="grow"><div class="cta-kicker">${HF.tx ? HF.tx('RETO DIARIO') : 'RETO DIARIO'}</div><b class="cta-title">${HF.esc(daily.name)}</b><div class="cta-sub">${HF.esc(sub)}</div></div><button id="daily" class="cta-go hub-metal-button">${HF.esc(start)}${doneToday ? '' : '<span class="art-dot">!</span>'}</button></div>`;
       cta.querySelector('.cta-go').onclick = () => HF.go('daily');
     }
   });
@@ -1105,20 +1106,46 @@
   });
 
   // ---------- DIARIO ----------
+  // Pool de tipos: partida clásica de conquista o problema (posición con
+  // objetivo y límite). Un solo botón, un intento oficial al día.
   HF.screen('daily', el => {
-    const d = HF.dailyState(), k = HF.dailyKey(), spec = HF.dailySpec(), today = d.date === k;
+    const d = HF.dailyState(), k = HF.dailyKey(), ch = HF.dailyChallenge(k), today = d.date === k;
+    const isProblem = ch.kind === 'problem';
+    const desc = isProblem && HF.problems
+      ? '♟️ ' + HF.problems.objectiveText(ch.problem) + '<br>' + HF.problems.difficultyText(ch.problem) +
+        (ch.problem.difficulty && ch.problem.difficulty.medianTurns ? ' · mediana ' + ch.problem.difficulty.medianTurns + ' turnos' : '')
+      : HF.BIOMES[ch.spec.biome].name + ' · ' + ch.spec.n + ' facciones · Conquista total';
+    const medals = isProblem
+      ? (ch.problem.objective.kind === 'survive'
+        ? 'Medallas: 🥇 aguantar el límite entero.'
+        : 'Medallas: 🥇 en la mitad del límite · 🥈 hasta el 80% · 🥉 resolver.')
+      : 'Medallas: 🥇 ≤12 turnos · 🥈 ≤18 · 🥉 más.';
     el.innerHTML = `<div class="screen">${header('Desafío diario')}<div class="scroll">
-      <div class="card"><b>Reto ${k}</b><div class="dim small">${HF.BIOMES[spec.biome].name} · ${spec.n} facciones · Conquista total</div>
-      <div class="dim small">Jugando en modo Desconexión</div>
+      <div class="card"><b>Reto ${k} · ${HF.esc(ch.name)}</b><div class="dim small">${desc}</div>
       <p>Intentos hoy: ${today ? d.attempts : 0}<br>${today && d.best ? 'Resultado oficial: T' + d.best + ' ' + d.medal : 'Aún sin resultado oficial'}<br>🔥 Racha: ${d.streak}</p>
-      <div class="dim small">El primer intento del día es el oficial; los siguientes son práctica.<br>Medallas: 🥇 ≤12 turnos · 🥈 ≤18 · 🥉 más.</div><br>
-      <button class="pri big" id="go" style="width:100%">${today && d.attempts ? 'Jugar (práctica)' : 'Jugar'}</button></div>
-      <div class="card"><b>🌍 Top 20 mundial del Diario</b><div class="dim small">Solo victorias del primer intento oficial de hoy. Los mapas se rankean en la Comunidad.</div><div id="dailyLB" class="dim small" style="margin-top:6px">${HF.cloud && HF.cloud.online ? 'Consultando ranking mundial…' : 'Modo sin conexión · historial local'}</div>
+      <div class="dim small">El primer intento del día es el oficial; los siguientes son práctica.<br>${medals}</div><br>
+      <button class="pri big" id="go" style="width:100%">${today && d.attempts ? 'Jugar (práctica)' : 'Jugar'}</button>
+      ${isProblem ? '<button id="shareDailyProblem" style="width:100%;margin-top:6px">♟️ Compartir el problema de hoy</button>' : ''}</div>
+      <div class="card"><b>Abrir un problema compartido</b>
+        <div class="dim small">Pega el enlace o el código de un problema y juega la misma posición. No cuenta como reto diario.</div>
+        <textarea id="probCode" placeholder="Pega el enlace o el código" style="min-height:52px;margin-top:6px"></textarea>
+        <button id="probOpen" class="pri" style="width:100%;margin-top:6px">Jugar</button></div>
+      <div class="card"><b>🌍 Top 20 mundial del Diario</b><div class="dim small">Solo resultados del primer intento oficial de hoy. Los mapas se rankean en la Comunidad.</div><div id="dailyLB" class="dim small" style="margin-top:6px">${HF.cloud && HF.cloud.online ? 'Consultando ranking mundial…' : 'Modo sin conexión · historial local'}</div>
         <button id="dailyMaps" style="width:100%;margin-top:6px">🌍 Ver Top de Mapas de la Comunidad</button></div>
-      <h3>Historial</h3>${d.history.length ? d.history.map(h => `<div class="small">${h.k} · T${h.turn} ${h.medal}</div>`).join('') : '<div class="dim small">Sin victorias aún</div>'}
+      <h3>Historial</h3>${d.history.length ? d.history.map(h => `<div class="small">${h.k} · ${h.kind === 'problem' ? '♟️ ' + HF.esc(h.name || 'Problema') + ' · ' : ''}T${h.turn} ${h.medal}</div>`).join('') : '<div class="dim small">Sin victorias aún</div>'}
     </div></div>`;
     wireBack(el);
-    el.querySelector('#go').onclick = () => HF.startGame(HF.makeGame(spec, HF.loadTribe()));
+    el.querySelector('#go').onclick = () => {
+      if (isProblem) HF.problems.play(ch.problem, { daily: k });
+      else HF.startGame(HF.makeGame(ch.spec, HF.loadTribe()));
+    };
+    const shareBtn = el.querySelector('#shareDailyProblem');
+    if (shareBtn) shareBtn.onclick = () => HF.problems.share(ch.problem);
+    el.querySelector('#probOpen').onclick = async () => {
+      const code = el.querySelector('#probCode').value.trim();
+      if (!code) return HF.toast('Pega un enlace o código');
+      try { await HF.problems.openCode(code); } catch (e) { HF.toast(e.message || 'Problema no válido', 3200); }
+    };
     el.querySelector('#dailyMaps').onclick = () => HF.communityMapsModal();
     if (HF.cloud) HF.cloud.getDailyLeaderboard(k).then(rows => {
       const box = el.querySelector('#dailyLB');
