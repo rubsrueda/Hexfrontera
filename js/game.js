@@ -1828,7 +1828,7 @@
       }
     });
     q('#menu').onclick = () => HF.modal(`<h3>${HF.t('GAME_MENU')}</h3><div class="dim small">🎯 ${goalText(g)}</div><br>
-      <div class="grid3" style="grid-template-columns:1fr"><button id="r" class="pri">${HF.t('GAME_CONTINUE')}</button><button id="c">${HF.t('GAME_CENTER')}</button><button id="w">${HF.t('GAME_CODEX')}</button><button id="sm">🔗 Enlace del mapa</button><button id="rp">🎬 Compartir partida</button>${g.online ? '' : '<button id="mp">♟️ Marcar como problema</button>'}<button id="s">${HF.t('GAME_SAVE_EXIT')}</button><button id="a">${HF.t('GAME_ABANDON')}</button></div>`, m => {
+      <div class="grid3" style="grid-template-columns:1fr"><button id="r" class="pri">${HF.t('GAME_CONTINUE')}</button><button id="c">${HF.t('GAME_CENTER')}</button><button id="w">${HF.t('GAME_CODEX')}</button><button id="rp" class="pri">🎬 Compartir repetición</button><button id="sm">🗺️ Jugar este mapa desde cero</button>${g.online ? '' : '<button id="mp">♟️ Marcar como problema</button>'}<button id="s">${HF.t('GAME_SAVE_EXIT')}</button><button id="a">${HF.t('GAME_ABANDON')}</button></div>`, m => {
       m.querySelector('#r').onclick = HF.closeModal;
       m.querySelector('#c').onclick = () => { board.fit(); HF.closeModal(); };
       m.querySelector('#w').onclick = () => { HF.closeModal(); HF.go('help'); };
@@ -1947,8 +1947,8 @@
           <div id="mapLB" class="dim small" style="margin-top:6px">Cargando clasificación mundial…</div>
         </div>
         <div class="dim small" style="text-align:center">Conquistadas ${s.captured} · Edificios ${s.built} · Deserciones ${s.deserts}</div><br>
-        <button id="btnShareMap" class="pri" style="width:100%;margin-bottom:6px">🔗 Enlace corto del mapa</button>
-        <button id="btnShareReplay" style="width:100%;margin-bottom:6px">🎬 Compartir Repetición</button>
+        <button id="btnShareReplay" class="pri" style="width:100%;margin-bottom:6px">🎬 Compartir repetición</button>
+        <button id="btnShareMap" style="width:100%;margin-bottom:6px">🗺️ Jugar este mapa desde cero</button>
         ${(g.mode === 'problem' || (g.meta && g.meta.problem)) ? '<button id="btnShareProblem" style="width:100%;margin-bottom:6px">♟️ Compartir problema y resultado</button>' : ''}
         <div class="dim small" style="text-align:center;margin:2px 0 6px">${HF.t('FB_PROMPT')}</div>
         <button id="btnFeedback" style="width:100%;margin-bottom:6px">💬 ${HF.t('FB_CTA')}</button>
@@ -2160,13 +2160,13 @@
       HF.toast('Copia el enlace del cuadro', 2400);
     };
 
-    HF.modal(`<h3>🔗 Enlace del mapa</h3>
-      <div class="dim small">9 caracteres. Quien lo abra jugará exactamente esta escaramucha.</div>
+    HF.modal(`<h3>🗺️ Jugar este mapa desde cero</h3>
+      <div class="dim small">Esto no es la repetición: quien lo abra empezará una partida nueva en este mapa. Para compartir lo que jugaste, usa «Compartir repetición».</div>
       <textarea readonly id="mapUrl" style="min-height:52px;margin-top:8px">${HF.esc(short)}</textarea>
       <div class="dim small" style="margin-top:4px">Semilla ${HF.esc(String(g.seed))} · ${HF.SIZES[HF.links.fromGame(g).size].name} · ${HF.BIOMES[g.biome].name}</div>
       <div class="dim small" style="margin-top:8px">🏆 Reto: conquista una capital rival en ≤ 5 turnos, mismo mapa.</div>
       <textarea readonly id="retoUrl" style="min-height:52px;margin-top:4px">${HF.esc(HF.links.challengeUrl(HF.links.fromGame(g), 5))}</textarea>
-      <div class="row" style="margin-top:8px"><button id="cpMap" class="pri grow">Copiar enlace</button><button id="cpReto" class="grow">Copiar reto</button><button id="xMap">Cerrar</button></div>`, m => {
+      <div class="row" style="margin-top:8px"><button id="cpMap" class="pri grow">Copiar enlace del mapa</button><button id="cpReto" class="grow">Copiar reto</button><button id="xMap">Cerrar</button></div>`, m => {
       const cp = m.querySelector('#cpMap');
       if (cp) cp.onclick = () => copy(short);
       const cpr = m.querySelector('#cpReto');

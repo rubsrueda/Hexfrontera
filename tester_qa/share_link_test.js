@@ -160,6 +160,18 @@ ok(replayCalls.length === 2 && replayCalls[1] === 'zABCDEFGHIJKL', 'un código d
   ok(sharedHtml.indexOf('?r=X9K2A') >= 0, 'la repetición se comparte con enlace corto ?r=');
   ok(sharedHtml.indexOf('Enlace corto de la repetición') >= 0, 'el modal identifica el enlace corto');
 
+  // -------------------------------------------------------------------------
+  // 5. Compartir con partida: la repetición manda; el mapa es partida nueva
+  // -------------------------------------------------------------------------
+  const gameSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'game.js'), 'utf8');
+  const endReplay = gameSrc.indexOf('id="btnShareReplay" class="pri"');
+  const endMap = gameSrc.indexOf('id="btnShareMap"');
+  ok(endReplay >= 0 && endMap > endReplay, 'fin de partida: repetición primaria antes que mapa');
+  ok(gameSrc.indexOf('id="rp" class="pri">🎬 Compartir repetición') >= 0, 'menú: compartir repetición es la acción primaria');
+  ok(gameSrc.indexOf('Jugar este mapa desde cero') >= 0, 'el enlace de semilla se nombra como partida nueva');
+  ok(gameSrc.indexOf('Esto no es la repetición') >= 0, 'el modal de mapa avisa que no es la repetición');
+  ok(gameSrc.indexOf('>🔗 Enlace corto del mapa<') < 0, 'ya no hay botón ambiguo de enlace del mapa');
+
   console.log(fail ? 'CON FALLOS (' + fail + ')' : 'TODO OK');
   process.exit(fail ? 1 : 0);
 })();
