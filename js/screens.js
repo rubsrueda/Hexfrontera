@@ -178,14 +178,19 @@
     if (settings.showIntroCrawl === false) { HF.go('hub'); return; }
     HF.store.set('session_first_contact', true);
 
+    // Primera partida ganable (acuario, simulado 31-12-2026, 1.240 partidas):
+    // R8 + mapa semiexplorado + inflación reducida solo aquí + objetivo de
+    // territorio. Con la configuración anterior (R9, niebla total, inflación
+    // plena, conquista) el novato ganaba 0% y el 98% se congelaba sin fin.
     const spec = {
-      mode: 'skirmish', size: 'small', seed: 818512020, R: 9, biome: 'plains',
-      factions: 2, fog: 'FULL', difficulty: 'easy',
-      goal: { type: 'conquer' },
+      mode: 'skirmish', size: 'small', seed: 818512020, R: 8, biome: 'plains',
+      factions: 2, fog: 'EXPLORED', difficulty: 'easy',
+      goal: { type: 'territory', n: 40 },
       _tutorial: true
     };
     try {
       const game = HF.makeGame(spec, HF.loadTribe());
+      for (const f of game.f) { f.inflCap = 0.25; f.inflScale = 0.5; }
       HF.startGame(game);
     } catch (e) {
       console.error('no se pudo iniciar:', e);

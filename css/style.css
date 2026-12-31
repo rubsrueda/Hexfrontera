@@ -868,3 +868,29 @@ body.sec-bg{
 @media (min-width:700px){
   .screen-sec{max-width:760px;margin:0 auto;width:100%}
 }
+
+/* Acuario: pulido móvil (31-12-2026). Sin cambiar identidad: HUD que no
+   desborda, objetivos táctiles >=38-44px, inputs con estilo propio y sin
+   zoom iOS, modales con dvh, textos de decisión legibles. */
+@media (max-width:480px){
+  .hud-top{flex-wrap:wrap}
+  .hud-top .res{order:5;flex-basis:100%;justify-content:space-around}
+  .hud-top #bDiplomacy{margin-left:0}
+  .sec-label{margin:2px 0 1px}
+  .seg button{min-height:40px;font-size:13px;padding:8px 2px}
+}
+.ucard .tierpill button{min-height:38px;font-size:11px}
+.info .loanbtn{min-height:40px;padding:8px 12px}
+.zoomctl button{width:44px;height:44px;min-height:44px}
+.hud-top #menu,.hud-top #board{min-height:44px}
+.art-btn{min-width:44px;min-height:44px}
+.sw{width:40px;height:40px}
+select,input,textarea{font-size:16px}
+input[type=number]{font:inherit;background:rgba(10,20,38,.72);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:9px 11px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+#modal>div{max-height:88dvh}
+.fb-sheet{max-height:88dvh}
+.ef-sheet{max-height:94dvh}
+.hud-bot button small{font-size:11px}
+.drawer small{font-size:11px}
+.hub-action-copy small{font-size:11px}
+.hud-top #bView small{font-size:9px}

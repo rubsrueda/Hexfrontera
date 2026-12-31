@@ -231,10 +231,20 @@
   // ── Fase 3: estado acumulado I_t y multiplicadores (ACTIVACIÓN CONTROLADA) ──
   // I_t saneado: un valor corrupto (NaN, negativo, sobre el tope) nunca
   // debe traducirse en costes absurdos.
-  const inflacionDe = function (f) {
+  // Primera partida (acuario): f.inflCap/f.inflScale reducen tope y pesos
+  // SOLO en esa partida (simulación 31-12: con tope 0,75 el novato gana 0%
+  // y el 98% se congela; con 0,25 y pesos 0,5 la economía vive). El balance
+  // general no se toca: sin estos campos, todo es como siempre.
+  const capDe = f => {
     const cfg = HF.configInflacion;
+    const base = cfg && cfg.maxInflacion != null ? cfg.maxInflacion : 0.75;
+    return f && typeof f.inflCap === 'number' && isFinite(f.inflCap) ? Math.min(base, Math.max(0, f.inflCap)) : base;
+  };
+  const escalaDe = f => f && typeof f.inflScale === 'number' && isFinite(f.inflScale)
+    ? Math.max(0, Math.min(1, f.inflScale)) : 1;
+  const inflacionDe = function (f) {
     const I = f && typeof f.inflacion === 'number' && isFinite(f.inflacion) ? f.inflacion : 0;
-    return Math.max(0, Math.min(cfg && cfg.maxInflacion != null ? cfg.maxInflacion : I, I));
+    return Math.max(0, Math.min(capDe(f), I));
   };
 
   // Acumula el volumen de banca del turno en equivalente-oro. Lo llaman
@@ -257,12 +267,12 @@
     if (!cfg || !cfg.enabled || !f) return inflacionDe(f);
     const rRaw = f.metricaInflacion && f.metricaInflacion.ratioInflacion;
     const r = typeof rRaw === 'number' && isFinite(rRaw) ? Math.max(0, Math.min(1, rRaw)) : 0;
-    let d = cfg.kSube * Math.max(0, r - cfg.bandaAlta) - cfg.kBaja * Math.max(0, cfg.bandaBaja - r);
+    let d = escalaDe(f) * cfg.kSube * Math.max(0, r - cfg.bandaAlta) - cfg.kBaja * Math.max(0, cfg.bandaBaja - r);
     // Presión de banca del turno anterior, consumida una sola vez aquí.
     const V = typeof f.volumenBancaPendiente === 'number' && isFinite(f.volumenBancaPendiente)
       ? Math.max(0, f.volumenBancaPendiente) : 0;
     const presionBanca = V > 0 ? V / (V + cfg.bancaVolumenRef) : 0;
-    d += cfg.kBanca * presionBanca;
+    d += escalaDe(f) * cfg.kBanca * presionBanca;
     f.volumenBancaPendiente = 0;
     f.volumenBancaUltimo = V;
     f.presionBancaUltima = presionBanca;
@@ -271,7 +281,7 @@
       f.metricaInflacion.presionBanca = presionBanca;
     }
     d = Math.max(-cfg.maxDeltaTurno, Math.min(cfg.maxDeltaTurno, d));
-    const I = Math.max(0, Math.min(cfg.maxInflacion, inflacionDe(f) + d));
+    const I = Math.max(0, Math.min(capDe(f), inflacionDe(f) + d));
     f.inflacion = I;
     return I;
   };
@@ -281,7 +291,7 @@
     const cfg = HF.configInflacion;
     if (!cfg || !cfg.enabled) return 1;
     const w = cfg.pesos[kind] != null ? cfg.pesos[kind] : 1;
-    return 1 + w * inflacionDe(f);
+    return 1 + escalaDe(f) * w * inflacionDe(f);
   };
 
   // Multiplicador de producción
@@ -289,7 +299,7 @@
     const cfg = HF.configInflacion;
     if (!cfg || !cfg.enabled) return 1;
     const w = cfg.pesos.produccion != null ? cfg.pesos.produccion : 1;
-    return Math.max(0, 1 - w * inflacionDe(f));
+    return Math.max(0, 1 - escalaDe(f) * w * inflacionDe(f));
   };
 
   // Aplica el multiplicador de coste a un objeto {gold,food,wood} y redondea.

@@ -3347,6 +3347,10 @@
       f.inflacion = f.inflacion != null ? f.inflacion : 0;
       f.volumenBancaPendiente = f.volumenBancaPendiente != null ? f.volumenBancaPendiente : 0;
     }
+    if (Array.isArray(o.f)) o.f.forEach((f, i) => {
+      if (g.f[i] && g.f[i].inflCap != null) f.inflCap = g.f[i].inflCap;
+      if (g.f[i] && g.f[i].inflScale != null) f.inflScale = g.f[i].inflScale;
+    });
     // La identidad del historial debe sobrevivir al guardar/reanudar.
     if (g.replayId) o.replayId = g.replayId;
     if (g.replayCreatedAt) o.replayCreatedAt = g.replayCreatedAt;
@@ -3424,6 +3428,8 @@
     g.f.forEach((f, i) => {
       f.inflacion = o.f[i] && o.f[i].inflacion != null ? o.f[i].inflacion : 0;
       f.volumenBancaPendiente = o.f[i] && o.f[i].volumenBancaPendiente != null ? o.f[i].volumenBancaPendiente : 0;
+      if (o.f[i] && o.f[i].inflCap != null) f.inflCap = o.f[i].inflCap;
+      if (o.f[i] && o.f[i].inflScale != null) f.inflScale = o.f[i].inflScale;
     });
     for (const f of g.f) {
       if (f.starvationsInduced == null) f.starvationsInduced = 0;

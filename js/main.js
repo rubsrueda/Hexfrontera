@@ -23,7 +23,7 @@
     // se considera "salto/salida" del tutorial: se marca como completado
     // para no repetirlo y se envía telemetría.
     if (HF.store.get('session_first_contact')) {
-      const s = HF.settings ? HF.settings() : {}; s.showIntroCrawl = false; HF.store.set('settings', s);
+      const s = HF.settings ? HF.settings() : {}; s.showIntroCrawl = false; s.tutorialDone = true; HF.store.set('settings', s);
       HF.store.del('session_first_contact');
       HF.telemetry.reportEvent('cerro_o_salto_intro');
     }
@@ -162,7 +162,9 @@
     // Primer contacto: si es primera vez y showIntroCrawl está en SI,
     // tutorial guiado SIEMPRE primero.
     const settings = HF.settings ? HF.settings() : {};
-    const introEnabled = settings.showIntroCrawl !== false;  // default true
+    // tutorialDone separa «hacer el tutorial» de «ver el prólogo»: reactivar
+    // el crawl en Ajustes ya no secuestra al veterano al primer contacto.
+    const introEnabled = settings.showIntroCrawl !== false && !settings.tutorialDone;
     console.log('[boot] introEnabled=', introEnabled, '| savegame_active=', !!HF.store.get('savegame_active', null));
     if (introEnabled) {
       dropBootSplash();
