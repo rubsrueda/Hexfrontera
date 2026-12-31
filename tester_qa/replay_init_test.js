@@ -136,5 +136,36 @@ for (const [seed, biome] of [[42, 'forest'], [818512020, 'plains']]) {
   }
 }
 
+// --- Resumen al abrir (fase 3.1): ganador/turnos/acciones/facciones ---
+{
+  const HF = load();
+  const g = HF.makeGame(
+    { mode: 'skirmish', seed: 682965649, size: 'small', biome: 'forest', fog: 'FULL', difficulty: 'normal', goal: { type: 'conquer' } }, tribe);
+  const cap = g.cells.find(c => c && c.cap && c.o === 0);
+  HF.loan(g, cap.i);
+  HF.bankTrade(g, cap.i, 'wood', 'gold', 3);
+  HF.bankTrade(g, cap.i, 'gold', 'food', 10);
+  for (let t = 0; t < 30 && !g.over; t++) HF.endTurn(g, HF.aiPlay);
+  const payload = JSON.parse(JSON.stringify(HF.replayPayload(g)));
+  const sum = HF.replaySummary(payload);
+  ok(sum.hasInit && sum.errors === 0, 'resumen limpio: con foto y 0 errores');
+  ok(sum.actions === payload.log.length && sum.turns === g.turn,
+    'resumen: ' + sum.actions + ' acciones, ' + sum.turns + ' turnos');
+  ok(sum.factions.length === 2 && sum.factions[0] === 'Kragor', 'resumen: facciones ' + sum.factions.join(' vs '));
+  if (g.over && g.f[g.over.winner]) ok(sum.finished && sum.winner === g.f[g.over.winner].name,
+    'resumen: ganador verificable ' + sum.winner);
+  else ok(sum.winner === null, 'resumen: sin ganador inventado (finished=' + sum.finished + ')');
+
+  // Enlace viejo sin foto: conteo honesto y ganador no verificable.
+  const old = JSON.parse(JSON.stringify(payload));
+  old.setup.init = null;
+  old.setup.seed = 31337; old.setup.biome = 'archipelago'; // generador distinto, como VEQSV
+  const sumOld = HF.replaySummary(old);
+  ok(!sumOld.hasInit, 'resumen viejo: detecta que falta la foto');
+  if (sumOld.errors > 0) ok(sumOld.winner === null,
+    'resumen viejo: ' + sumOld.errors + '/' + sumOld.actions + ' irreconstruibles, ganador no verificable');
+  else console.log('ok   resumen viejo: sin foto pero reconstruye (semilla compatible)');
+}
+
 if (fail) { console.error(fail + ' fallos'); process.exit(1); }
 console.log('TODO OK');

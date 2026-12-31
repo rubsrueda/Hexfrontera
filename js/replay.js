@@ -120,6 +120,34 @@
     return g;
   };
 
+  // Resumen de una repetición sin reproducirla en pantalla: simula el log
+  // una vez en una partida desechable y devuelve ganador, turnos, acciones,
+  // facciones y errores de reconstrucción. Así, al abrir un enlace se sabe
+  // qué partida es antes de verla, y un enlace viejo sin foto se anuncia
+  // como desincronizado desde el principio, con su conteo exacto, en vez
+  // de fingir limpieza hasta el final. Con errores, el ganador no es
+  // verificable y se devuelve null aunque la simulación crea tener uno.
+  HF.replaySummary = function (payload) {
+    const log = (payload && payload.log) || [];
+    const factions = (((payload || {}).setup || {}).factions || []).map(f => f && f.name).filter(Boolean);
+    const sum = {
+      actions: log.length, turns: null, winner: null, winnerIdx: null,
+      factions, errors: 0, hasInit: !!(((payload || {}).setup || {}).init),
+      finished: false
+    };
+    try {
+      const sim = HF.replayStart(payload);
+      for (const t of log) { try { HF.replayApply(sim, t); } catch (e) { sum.errors++; } }
+      sum.turns = sim.turn;
+      sum.finished = !!sim.over;
+      if (!sum.errors && sim.over && sim.over.winner != null && sim.f[sim.over.winner]) {
+        sum.winnerIdx = sim.over.winner;
+        sum.winner = sim.f[sim.over.winner].name;
+      }
+    } catch (e) { sum.errors = log.length; }
+    return sum;
+  };
+
   HF.replayCodePrompt = function () {
     HF.modal(`<h3>🎬 Ver repetición</h3><p class="dim small">Pega el código o el enlace completo que te compartieron (también enlaces de mapa).</p>
       <textarea id="repInput" placeholder="#replay=… o https://…#replay=…" style="min-height:90px"></textarea>
@@ -169,9 +197,22 @@
     }
     // Vista de ajedrez: ambos bandos visibles.
     g.fog = 'NONE'; g.fogMap = null; HF.updateFog(g);
+    // Resumen al abrir: qué partida es antes de verla. Barra bajo el HUD,
+    // sin tapar el mapa. Enlace viejo sin foto: aviso honesto con el
+    // conteo exacto de acciones que no se reconstruirán.
+    const sum = HF.replaySummary(payload);
+    const vs = sum.factions.length ? sum.factions.map(n => HF.esc(n)).join(' vs ') : '';
+    const sumMain = sum.errors
+      ? `⚠️ Repetición desincronizada${sum.hasInit ? '' : ' (grabada sin foto del mapa inicial)'}: ${sum.errors} de ${sum.actions} acciones no se podrán reconstruir; el resultado no es verificable.`
+      : `${sum.winner ? '🏆 Victoria de <b>' + HF.esc(sum.winner) + '</b>' : (sum.finished ? 'Partida concluida sin ganador' : 'Partida sin concluir')}${sum.turns != null ? ' · ' + sum.turns + ' turnos' : ''} · ${sum.actions} acciones${vs ? ' · ' + vs : ''}`;
+    try {
+      document.title = (sum.winner ? 'Victoria de ' + sum.winner : 'Repetición') +
+        (sum.turns != null ? ' en ' + sum.turns + ' turnos' : '') + ' · Federati';
+    } catch (e) { }
     const el = HF.$('#app');
     el.innerHTML = `<div class="screen game replay">
       <div class="hud-top"><span style="font-size:16px">${HF.t('REPLAY_TITLE')}</span><span id="repTurn">T1</span><button id="repExit">${HF.t('REPLAY_EXIT')}</button></div>
+      <div id="repSummary" class="small" style="text-align:center;padding:4px 8px">${sumMain}</div>
       <div class="boardwrap"><canvas id="cv"></canvas><div class="info" id="info"></div></div>
       <div class="hud-bot replay-controls">
         <button id="repReset">⏮</button><button id="repPlayPause" class="pri">⏸</button><button id="repStep">⏩</button>
@@ -224,7 +265,7 @@
     const finish = () => {
       if (done) return; done = true; playing = false; stopTimer(); render();
       HF.modal(`<h3 style="text-align:center">🏆 Partida Concluida</h3>
-        <p style="text-align:center">La repetición terminó en el turno <b>${g.turn}</b>${g.over ? (g.over.won ? ' · Victoria de ' + HF.esc(g.f[0].name) : ' · Derrota') : ''}.</p>
+        <p style="text-align:center">La repetición terminó en el turno <b>${g.turn}</b> · ${log.length} acciones${!replayErrors && sum.winner ? ' · Victoria de <b>' + HF.esc(sum.winner) + '</b>' : ''}${vs ? '<br><span class="dim">' + vs + '</span>' : ''}.</p>
         ${replayErrors ? `<p style="text-align:center" class="neg">⚠️ ${replayErrors} de ${log.length} acciones no se pudieron reconstruir: esta repetición está desincronizada (grabada sin foto del mapa inicial o con otra versión del juego).</p>` : ''}
         <div class="row"><button id="btnReplayRestart">🔄 Repetir</button><button id="btnPlayThisMap" class="pri grow">⚔️ ¿Puedes superarlo? Jugar este mapa</button><button id="btnReplayMenu">🏠 Menú</button></div>`, m => {
         m.querySelector('#btnReplayRestart').onclick = () => { skipSurvey = true; HF.playReplay(payload); };
