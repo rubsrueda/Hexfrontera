@@ -947,6 +947,45 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Encuestas ambientales (sin partida recién terminada): GAME_ENTRY caía
+  // sobre el Hub a los ~3,3 s de abrir (main.js: 2600 ms + delay 700) e
+  // interrumpía la primera experiencia. Ahora exigen partidas terminadas
+  // (entryMinGames) y permanencia en el Hub (entryDelayMs), y se descartan
+  // sin consumir enfriamiento si el jugador ya salió o hay un modal abierto.
+  // MATCH_OVER/REPLAY_FINISHED/MAP_EDIT_COMPLETE ya implican actividad
+  // completada y conservan su flujo y sus cooldowns.
+  // ---------------------------------------------------------------------------
+  const AMBIENT_EVENTS = { GAME_ENTRY: 1, TRIBE_MODIFIED: 1 };
+  function finishedGames() {
+    if (typeof HF.finishedGames === 'function') return HF.finishedGames() | 0;
+    const st = storeGet('player_statistics', null);
+    return st && st.games ? st.games | 0 : 0;
+  }
+  let ambientPending = false;
+  async function ambientGate(eventType, opts) {
+    if (!AMBIENT_EVENTS[eventType] || opts.force || opts.preview) return '';
+    const minGames = cfg().entryMinGames != null ? cfg().entryMinGames | 0 : 1;
+    if (finishedGames() < minGames) return 'first_experience';
+    if (ambientPending) return 'busy';
+    ambientPending = true;
+    try {
+      const entryDelay = cfg().entryDelayMs != null ? Math.max(0, cfg().entryDelayMs | 0) : 20000;
+      // TRIBE_MODIFIED llega tras una acción del jugador: basta una
+      // permanencia corta en el Hub; GAME_ENTRY espera entryDelayMs entero.
+      const dwell = eventType === 'TRIBE_MODIFIED' ? Math.min(entryDelay, 4000) : entryDelay;
+      await sleep(Math.max(opts.delay | 0, dwell));
+      // Durante la espera el jugador pudo entrar a jugar o abrir un modal:
+      // la encuesta no le persigue ni se apila; queda para otra visita.
+      if (HF.currentScreen && HF.currentScreen !== 'hub') return 'guard';
+      if (opts.guard && !opts.guard()) return 'guard';
+      if (busy || current || uiBusy()) return 'busy_ui';
+      return '';
+    } finally {
+      ambientPending = false;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // API pública
   // ---------------------------------------------------------------------------
   async function checkAndRender(rawEventType, opts) {
@@ -960,6 +999,11 @@
     if (!opts.waitForIdle && uiBusy()) return { shown: false, reason: 'busy_ui' };
     if (!online()) return { shown: false, reason: 'offline' };
     if (!HF.cloud || typeof HF.cloud.rpc !== 'function') return { shown: false, reason: 'no_cloud' };
+    // La espera ambiental va ANTES de marcar busy: no bloquea una encuesta
+    // de fin de partida que llegue mientras tanto.
+    const ambientBlock = await ambientGate(eventType, opts);
+    if (ambientBlock) return { shown: false, reason: ambientBlock };
+    if (busy || current) return { shown: false, reason: 'busy' };
 
     busy = true;
     try {
@@ -967,9 +1011,12 @@
         const idle = await waitForIdle(opts.waitForIdleMs);
         if (!idle) return { shown: false, reason: 'busy_ui' };
       }
-      if (opts.delay) await sleep(opts.delay);
+      // Las ambientales ya esperaron entryDelayMs en ambientGate.
+      if (opts.delay && !AMBIENT_EVENTS[eventType]) await sleep(opts.delay);
       if (opts.guard && !opts.guard()) return { shown: false, reason: 'guard' };
       if (current) return { shown: false, reason: 'busy' };
+      // Un modal pudo abrirse durante el delay: no apilar encima.
+      if (!opts.waitForIdle && uiBusy()) return { shown: false, reason: 'busy_ui' };
 
       const r = await fetchActiveEvent(eventType);
       if (!r || !r.ok) {
@@ -1152,7 +1199,7 @@
     _internals: {
       normalizeType, normalizePayload, normalizeQuestions, normalizeOptions,
       validate, buildPayload, errorText, shouldSkip, markSeen, queuePending,
-      pending, callSubmit, online, uiBusy
+      pending, callSubmit, online, uiBusy, ambientGate, finishedGames
     }
   };
 

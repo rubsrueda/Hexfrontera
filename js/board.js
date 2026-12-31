@@ -999,7 +999,7 @@
     const cx = x;
     const cy = nato ? y - fs * .42 : y - fs * .08;
     // Punto pequeño: no debe competir con el arte ni con la ficha OTAN.
-    const r = Math.max(2.0, fs * (nato ? .075 : .095));
+    const r = Math.max(2.6, fs * (nato ? .075 : .095));
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = 3; ctx.shadowOffsetY = 1;
     ctx.fillStyle = col;
@@ -1660,12 +1660,14 @@
           ctx.restore();
         }
         if (treeDim) ctx.globalAlpha = 1;
-        if (c.cap) { ctx.font = fs * .5 + 'px sans-serif'; ctx.fillText('⭐', x + fs * .55, y - fs * .55); ctx.font = em + 'px sans-serif'; }
+        if (c.cap) { ctx.font = Math.min(18, Math.max(10, fs * .5)) + 'px sans-serif'; ctx.fillText('⭐', x + fs * .55, y - fs * .55); ctx.font = em + 'px sans-serif'; }
         // Nombre del asentamiento: placa legible sobre el mapa, como en los
-        // referentes modernos. Solo pueblos y ciudades, y solo con zoom útil.
-        if (c.city && (c.b === B.PUEBLO || c.b === B.CIUDAD) && !tactical && fs > 9) {
+        // referentes modernos. Solo pueblos y ciudades, y solo con zoom útil:
+        // suelo de 10 px (antes 8, ilegible en móvil al alejar) y por debajo
+        // de fs 13 se omite antes que pintar una mancha.
+        if (c.city && (c.b === B.PUEBLO || c.b === B.CIUDAD) && !tactical && fs >= 13) {
           ctx.save();
-          ctx.font = '700 ' + Math.max(8, Math.round(fs * .28)) + 'px "Plus Jakarta Sans", sans-serif';
+          ctx.font = '700 ' + Math.min(16, Math.max(10, Math.round(fs * .28))) + 'px "Plus Jakarta Sans", sans-serif';
           ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           const label = c.city;
           const tw = ctx.measureText(label).width;
@@ -1778,18 +1780,45 @@
     }
     // Peligro ambiental por encima del terreno y las unidades.
     if (this.mode === 'play' && !editor) this._drawStorms(ctx, fs, now);
+    // Resaltados (destinos/acciones) y selección: anillo con halo oscuro
+    // debajo para que el color se lea sobre cualquier terreno, grosor según
+    // el zoom (antes 2/3 px fijos) y pulso lento solo en el anillo interior
+    // de la selección. El bucle de ambiente ya redibuja a ~15 fps; con
+    // prefers-reduced-motion el pulso se congela en su valor medio.
+    const reducedMotion = !!(G.matchMedia && G.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const pulse = reducedMotion ? .5 : .5 + .5 * Math.sin(now / 450);
     for (const [i, o] of this.over) {
       const c = this.cells[i]; if (!c) continue;
       const [x, y0] = this.toScreen(...this.pos(c));
       const y = y0 - this._lift(c, fs);
+      const lw = o.lineWidth || Math.max(2.5, fs * .07);
       hexPath(ctx, x, y, fs * .96); ctx.fillStyle = o.fill; ctx.fill();
-      ctx.strokeStyle = o.stroke || o.fill; ctx.lineWidth = 2; ctx.stroke();
-      if (o.label) { ctx.fillStyle = INK; ctx.font = '700 ' + Math.max(9, fs * .45) + 'px "Plus Jakarta Sans", sans-serif'; ctx.fillText(o.label, x, y - fs * .62); }
+      ctx.strokeStyle = 'rgba(8,14,28,.55)'; ctx.lineWidth = lw + 2.5; ctx.stroke();
+      ctx.strokeStyle = o.stroke || o.fill; ctx.lineWidth = lw; ctx.stroke();
+      if (o.dot) {
+        ctx.beginPath(); ctx.arc(x, y, Math.max(3, fs * .11), 0, 7);
+        ctx.fillStyle = o.stroke || o.fill; ctx.fill();
+        ctx.strokeStyle = 'rgba(8,14,28,.8)'; ctx.lineWidth = Math.max(1.2, fs * .03); ctx.stroke();
+      }
+      if (o.label) {
+        ctx.font = '700 ' + Math.max(10, fs * .45) + 'px "Plus Jakarta Sans", sans-serif';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = 'rgba(8,14,28,.85)'; ctx.lineWidth = Math.max(3, fs * .12);
+        ctx.strokeText(o.label, x, y - fs * .62);
+        ctx.fillStyle = INK; ctx.fillText(o.label, x, y - fs * .62);
+      }
     }
-    if (this.sel >= 0) {
+    if (this.sel >= 0 && this.cells[this.sel]) {
       const c = this.cells[this.sel]; const [x, y0] = this.toScreen(...this.pos(c));
       const y = y0 - this._lift(c, fs);
-      ctx.strokeStyle = INK; ctx.lineWidth = 3; hexPath(ctx, x, y, fs); ctx.stroke();
+      ctx.strokeStyle = 'rgba(8,14,28,.65)'; ctx.lineWidth = Math.max(5.5, fs * .17);
+      hexPath(ctx, x, y, fs); ctx.stroke();
+      ctx.strokeStyle = INK; ctx.lineWidth = Math.max(3, fs * .095);
+      hexPath(ctx, x, y, fs); ctx.stroke();
+      ctx.globalAlpha = .5 + pulse * .45;
+      ctx.strokeStyle = '#F5B942'; ctx.lineWidth = Math.max(1.8, fs * .05);
+      hexPath(ctx, x, y, fs * (.85 + pulse * .05)); ctx.stroke();
+      ctx.globalAlpha = 1;
     }
     // Etiquetas de combate: pasada final, encima de todas las unidades, del
     // anillo, de la niebla de borde y de los resaltados. Así ninguna unidad

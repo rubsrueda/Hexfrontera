@@ -184,6 +184,9 @@
   // ---------- estadísticas ----------
   HF.statsDefault = () => ({ games: 0, wins: 0, losses: 0, turns: 0, kills: 0, lost: 0, captured: 0, built: 0, recruited: 0, streak: 0, bestStreak: 0, bestWinTurns: null, byMode: {}, recent: [] });
   HF.getStats = () => Object.assign(HF.statsDefault(), HF.store.get('player_statistics', {}));
+  // Partidas terminadas (registradas en recordResult): puerta de las
+  // encuestas ambientales para no interrumpir la primera experiencia.
+  HF.finishedGames = () => (HF.getStats().games | 0);
   HF.recordResult = function (g) {
     if (!g.over || g.recorded) return null;
     g.recorded = true;

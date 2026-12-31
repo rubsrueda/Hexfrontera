@@ -234,11 +234,14 @@
     }
     function overlay() {
       board.over = new Map(); board.sel = st.sel;
-      if (st.pending) for (const i of st.pending.cells) board.over.set(i, { fill: 'rgba(74,222,128,.35)', stroke: '#4ade80' });
+      if (st.pending) for (const i of st.pending.cells) board.over.set(i, { fill: 'rgba(74,222,128,.35)', stroke: '#4ade80', dot: true });
       else if (st.sel >= 0) {
         for (const [i, o] of st.opts) {
           if (!HF.visible(g, i) && o.k !== 'move' && o.k !== 'chop' && o.k !== 'fuse') { }
-          if (o.k === 'move') board.over.set(i, { fill: 'rgba(74,222,128,.04)', stroke: 'rgba(74,222,128,.12)' });
+          // Destino de movimiento: antes .04/.12 de alfa, invisible sobre el
+          // terreno. Relleno y anillo legibles de un vistazo + punto central
+          // (board.js) para distinguirlo de las acciones con etiqueta.
+          if (o.k === 'move') board.over.set(i, { fill: 'rgba(74,222,128,.16)', stroke: 'rgba(134,239,172,.95)', dot: true });
           else if (o.k === 'chop') board.over.set(i, { fill: 'rgba(74,222,128,.35)', stroke: '#4ade80', label: '+🧱' });
           else if (o.k === 'fuse') board.over.set(i, { fill: 'rgba(59,130,246,.45)', stroke: '#60a5fa', label: '+FUSIÓN' });
           else if (o.k === 'board') board.over.set(i, { fill: 'rgba(56,189,248,.45)', stroke: '#38bdf8', label: '⚓' });
@@ -2107,9 +2110,15 @@
     // Prólogo cinematográfico: solo la primera vez (configurable en Ajustes).
     // Se omite en el tutorial de primer contacto (_tutorial).
     if (!g._tutorial && HF.introCrawl) HF.introCrawl(g);
-    if ((g.turn === 1 && g.mode !== 'skirmish') || g.mode === 'daily' || (g.meta && g.meta.challenge && g.turn === 1) || (g.meta && g.meta.problem)) {
+    // Sin modal «¡Vamos!»: nombre, objetivo y estrellas ya se mostraron al
+    // entrar (ficha de campaña, pantalla del reto diario, objetivo del
+    // problema) y el objetivo queda en la barra de info de abajo. Solo un
+    // aviso breve en el primer turno; al reanudar, ni eso.
+    if (g.turn === 1 && (g.mode === 'daily' || g.mode === 'campaign' ||
+        (g.meta && (g.meta.challenge || g.meta.problem)))) {
       const m = g.meta || {};
-      HF.modal(`<h3>${HF.esc(m.name || 'Desafío')}</h3><p>${goalText(g)}</p>${m.par ? `<div class="dim small">★ en ≤ ${m.par} turnos · ★ ${HF.CHTXT[m.challenge]}</div>` : ''}<br><button class="pri" id="x" style="width:100%">¡Vamos!</button>`, mm => mm.querySelector('#x').onclick = HF.closeModal);
+      const stars = m.par ? ` · ★ en ≤ ${m.par} turnos · ★ ${HF.CHTXT[m.challenge]}` : '';
+      HF.toast(`${m.name || 'Desafío'} — ${goalText(g)}${stars}`, 3200);
     }
     const capi = g.cells.findIndex(c => c && c.o === P && c.cap);
     if (capi >= 0) board.centerOn(capi);

@@ -8,6 +8,86 @@
 
   document.addEventListener('contextmenu', e => e.preventDefault());
 
+  // --- Modales: cerrar tocando fuera + animación de entrada/salida --------
+  // HF.modal/HF.closeModal viven en js/screens.js; main.js carga el último,
+  // así que aquí se envuelven sin tocar aquel archivo. El CSS de las clases
+  // hf-modal-in / hf-modal-out lo define la hoja de estilos; sin él, el
+  // comportamiento es el de siempre (solo cambia el cierre al tocar fuera).
+  //
+  // Cierra tocando el fondo (equivale a Cancelar/Cerrar) salvo donde perdería
+  // algo: códice/ayuda, fin de partida (resumen y enlaces), diplomacia con
+  // propuesta recibida sin responder o formulario de tratado/préstamo en
+  // curso, veteranos con elección a medias y formularios con texto escrito
+  // (textarea editable o input de texto). Quien abra un modal puede forzar
+  // el comportamiento con HF.modal(html, bind, { dismissible: true|false }).
+  if (HF.modal && HF.closeModal && !HF._modalWrapped) {
+    HF._modalWrapped = true;
+    const origModal = HF.modal, origClose = HF.closeModal;
+    const modalEl = () => (document.querySelector ? document.querySelector('#modal') : null);
+    const reducedMotion = () => {
+      try { return !!(G.matchMedia && G.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+      catch (e) { return false; }
+    };
+    const stickyHTML = html => {
+      const h = String(html || '');
+      if (/codex-panel|help-panel|id="menu2"|id="btnShareReplay"|Partida Concluida/.test(h)) return true;
+      if (/data-acc=|data-rej=|id="dipSend"|id="loanSubmit"|id="vetApply"/.test(h)) return true;
+      if (/<textarea(?![^>]*\breadonly\b)/i.test(h)) return true;
+      const inputs = h.match(/<input\b[^>]*>/gi) || [];
+      return inputs.some(tag => {
+        const t = (tag.match(/\btype\s*=\s*["']?([\w-]+)/i) || [])[1];
+        return !t || /^(text|email|password|search|tel|url)$/i.test(t);
+      });
+    };
+    let dismissible = false, generation = 0, closeTimer = 0;
+    HF.modal = (html, bind, opts) => {
+      generation++;                       // cancela un cierre animado en curso
+      if (closeTimer) { clearTimeout(closeTimer); closeTimer = 0; }
+      dismissible = opts && typeof opts.dismissible === 'boolean'
+        ? opts.dismissible : !stickyHTML(html);
+      const m = origModal(html, bind);
+      // El bind puede revelar lo que el HTML no decía (clase codex-modal,
+      // propuestas de diplomacia ya pintadas): se reevalúa sobre el DOM.
+      if (dismissible && m && m.querySelector &&
+          m.querySelector('.codex-panel, [data-acc], [data-rej]')) dismissible = false;
+      if (m && m.classList) {
+        m.classList.remove('hf-modal-out');
+        m.classList.add('hf-modal-in');
+        if (m.dataset) m.dataset.hfDismissible = dismissible ? '1' : '0';
+      }
+      return m;
+    };
+    HF.closeModal = () => {
+      const m = modalEl();
+      if (!m || !m.classList || typeof m.classList.contains !== 'function' || m.classList.contains('hidden') || !m.innerHTML || reducedMotion()) {
+        if (closeTimer) { clearTimeout(closeTimer); closeTimer = 0; }
+        generation++;
+        if (m && m.classList) m.classList.remove('hf-modal-in', 'hf-modal-out');
+        origClose();
+        return;
+      }
+      // Salida animada breve; si entretanto se abre otro modal, la
+      // generación cambia y este temporizador ya no lo borra.
+      const gen = ++generation;
+      m.classList.remove('hf-modal-in');
+      m.classList.add('hf-modal-out');
+      if (closeTimer) clearTimeout(closeTimer);
+      closeTimer = setTimeout(() => {
+        closeTimer = 0;
+        if (gen !== generation) return;
+        origClose();
+        m.classList.remove('hf-modal-in', 'hf-modal-out');
+      }, 180);
+    };
+    // Tocar el fondo = tocar #modal mismo, no su tarjeta. pointerdown (no
+    // click): el toque que abrió el modal ya pasó cuando este existe, así
+    // que no se cierra solo al abrirse.
+    document.addEventListener('pointerdown', e => {
+      const m = modalEl();
+      if (dismissible && m && e.target === m && !m.classList.contains('hidden')) HF.closeModal();
+    });
+  }
+
   // Quita la pantalla de carga (splash) que cubre la descarga de scripts.
   const dropBootSplash = () => {
     const b = (document.getElementById ? document.getElementById('boot') : null);

@@ -54,7 +54,12 @@
     eventFeedback: {
       enabled: true,
       dismissDays: 3,
-      waitForIdleMs: 45000
+      waitForIdleMs: 45000,
+      // Permanencia mínima en el Hub antes de una encuesta de entrada
+      // (GAME_ENTRY/TRIBE_MODIFIED) y partidas terminadas mínimas:
+      // la primera experiencia no se interrumpe a los pocos segundos.
+      entryDelayMs: 20000,
+      entryMinGames: 1
     },
     // Licencia completa (Ajustes → Cuenta y licencia).
     // En la WEB el pago es con PayPal: pago único de 4.99 USD. El botón oficial

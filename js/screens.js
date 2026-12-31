@@ -608,6 +608,11 @@
     // Los textos de Campaña/Nueva partida traen un emoji delante; con la imagen
     // de arte ya no hace falta, así que se quita el símbolo inicial.
     const plain = s => String(s).replace(/^[^\p{L}\p{N}]+/u, '');
+    // Jerarquía clara: una sola acción principal (Continuar si hay partida;
+    // si no, Campaña, que es la entrada guiada) y el resto en segundo plano.
+    // Sin tocar css/style.css: el énfasis va en línea sobre las clases hub-*.
+    const priStyle = 'min-height:68px;background:linear-gradient(180deg,rgba(184,121,26,.92),rgba(139,87,18,.88));border-color:rgba(245,199,101,.85);box-shadow:0 6px 18px rgba(139,87,18,.35),inset 0 1px 0 rgba(255,240,190,.35)';
+    const secStyle = 'min-height:54px;opacity:.88';
     el.innerHTML = `<div class="screen hub">
       <div class="hub-header">
         <div class="hub-utility hub-utility-left"><button id="rep" class="art-btn" title="Ver repetición"><img src="art/boton-reproducir.png" alt="Repetición"></button></div>
@@ -618,9 +623,9 @@
       ${crashBanner}
       <div class="hub-mid">
         <div class="hub-subtitle">${HF.t('HUB_SUBTITLE')}</div>
-        ${save ? `<button class="big hub-action hub-action-continue" id="cont"><span class="hub-action-icon">➜</span><span class="hub-action-copy">${plain(HF.t('BTN_CONTINUE'))}<small>T${save.turn} · ${HF.esc(save.mode)}</small></span></button>` : ''}
-        <button class="big art-big hub-action" id="camp"><img src="art/boton-reclutar.png" alt=""><span class="hub-action-copy">${plain(HF.t('BTN_CAMPAIGN'))}<small>★ ${HF.totalStars()}/90</small></span></button>
-        <button class="big art-big hub-action" id="new"><img src="art/boton-construir.png" alt=""><span class="hub-action-copy">${plain(HF.t('BTN_NEW_GAME'))}</span></button>
+        ${save ? `<button class="big hub-action hub-action-continue" id="cont" style="${priStyle}"><span class="hub-action-icon">➜</span><span class="hub-action-copy">${plain(HF.t('BTN_CONTINUE'))}<small>T${save.turn} · ${HF.esc(save.mode)}</small></span></button>` : ''}
+        <button class="big art-big hub-action" id="camp" style="${save ? secStyle : priStyle}"><img src="art/boton-reclutar.png" alt=""><span class="hub-action-copy">${plain(HF.t('BTN_CAMPAIGN'))}<small>★ ${HF.totalStars()}/90</small></span></button>
+        <button class="big art-big hub-action" id="new" style="${secStyle}"><img src="art/boton-construir.png" alt=""><span class="hub-action-copy">${plain(HF.t('BTN_NEW_GAME'))}</span></button>
       </div>
       <div class="dock">
         <button id="tribe" title="${HF.esc(tribe.name)}" aria-label="${HF.esc(tribe.name)}"><span class="dock-crest" style="border-color:${tribe.color}">${HF.crestHTML(tribe.crest, 30)}</span><span class="dock-name">${HF.t('DOCK_TRIBE')}</span></button>
@@ -661,8 +666,20 @@
         : daily.kind === 'problem' && HF.problems
         ? '♟️ ' + HF.problems.objectiveText(daily.problem) + ' · ' + HF.problems.difficultyText(daily.problem)
         : HF.BIOMES[daily.spec.biome].name + ' · ' + daily.spec.n + ' ' + factionWord;
-      cta.innerHTML = `<div class="cta-banner"><img class="cta-parchment" src="art/boton-papiro.png" alt="" draggable="false"><div class="grow"><div class="cta-kicker">${HF.tx ? HF.tx('RETO DIARIO') : 'RETO DIARIO'}</div><b class="cta-title">${HF.esc(daily.name)}</b><div class="cta-sub">${HF.esc(sub)}</div></div><button id="daily" class="cta-go hub-metal-button">${HF.esc(start)}${doneToday ? '' : '<span class="art-dot">!</span>'}</button></div>`;
-      cta.querySelector('.cta-go').onclick = () => HF.go('daily');
+      cta.innerHTML = `<div class="cta-banner" title="${HF.lang() === 'en' ? 'Daily details, medals and ranking' : 'Detalles, medallas y ranking del diario'}"><img class="cta-parchment" src="art/boton-papiro.png" alt="" draggable="false"><div class="grow"><div class="cta-kicker">${HF.tx ? HF.tx('RETO DIARIO') : 'RETO DIARIO'}</div><b class="cta-title">${HF.esc(daily.name)}</b><div class="cta-sub">${HF.esc(sub)}</div></div><button id="daily" class="cta-go hub-metal-button">${HF.esc(start)}${doneToday ? '' : '<span class="art-dot">!</span>'}</button></div>`;
+      // Jugar arranca DIRECTO desde la banda (que ya dice nombre y objetivo):
+      // sin pasar por la ficha 'daily', que repetía lo mismo y añadía un
+      // toque. La ficha sigue accesible tocando el resto de la banda
+      // (medallas, historial, ranking, compartir/descartar problema).
+      // OJO: el modal «¡Vamos!» al arrancar la partida vive en
+      // js/game.js:2112 (otro slice); aquí no se toca.
+      const startDaily = () => {
+        if (daily.kind === 'problem' && HF.problems) HF.problems.play(daily.problem, { daily: HF.dailyKey() });
+        else HF.startGame(HF.makeGame(daily.spec, HF.loadTribe()));
+      };
+      cta.querySelector('.cta-go').onclick = e => { if (e && e.stopPropagation) e.stopPropagation(); startDaily(); };
+      const banner = cta.querySelector('.cta-banner');
+      if (banner) banner.onclick = () => HF.go('daily');
     }
   });
 
@@ -1037,10 +1054,16 @@
           <button class="sec-pri" id="onlineHost" style="width:100%;margin-top:6px">${o.is_public ? '🌍 Crear sala pública' : '🌐 Crear sala privada'}</button>
           <button id="onlineJoin" style="width:100%;margin-top:6px">Unirse a una sala</button>
         </div>
-        <div class="sec-action" id="quick" style="width:100%;margin-top:10px">⚡ Partida rápida · 15 minutos (pequeño, 2 facciones, sin niebla)</div>
-        <div class="sec-action" id="go" style="width:100%;margin-top:8px">Empezar</div>
-        <div class="sec-action" id="mine" style="width:100%;margin-top:8px">📂 Jugar un mapa guardado</div>
-        <div class="sec-action" id="code" style="width:100%;margin-top:8px">🌍 Mapas de la Comunidad</div>
+        <div class="sec-action" id="mine" style="width:100%;margin-top:10px;min-height:48px;font-size:15px;opacity:.9">📂 Jugar un mapa guardado</div>
+        <div class="sec-action" id="code" style="width:100%;margin-top:8px;min-height:48px;font-size:15px;opacity:.9">🌍 Mapas de la Comunidad</div>
+      </div>
+      <!-- Barra de acción fija: fuera de .sec-wrap (que es lo que hace scroll)
+           y como pie flex de .screen-sec, Empezar queda siempre visible sin
+           scroll en móvil (360-390px), sea cual sea el alto de las opciones.
+           Empezar manda (dorado, más ancho); la rápida es la alternativa. -->
+      <div class="newgame-actions" style="display:flex;gap:8px;padding-top:8px;flex:none">
+        <button class="sec-action" id="quick" title="Partida rápida · 15 minutos (pequeño, 2 facciones, sin niebla)" style="flex:1 1 0;width:auto;min-width:0;min-height:56px;font-size:15px;padding:0 6px">⚡ Rápida · 15 min</button>
+        <button class="sec-action sec-pri" id="go" style="flex:1.4 1 0;width:auto;min-width:0;min-height:56px;font-size:19px;padding:0 6px">Empezar</button>
       </div></div>`;
       wireBack(el);
       el.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {

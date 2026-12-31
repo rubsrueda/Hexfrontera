@@ -894,3 +894,87 @@ input[type=number]{font:inherit;background:rgba(10,20,38,.72);color:var(--ink);b
 .drawer small{font-size:11px}
 .hub-action-copy small{font-size:11px}
 .hud-top #bView small{font-size:9px}
+
+/* =====================================================================
+   ACUARIO · Presentación impecable (31-12-2026)
+   Misma identidad (azul noche + oro serif), cristal limpio: contraste,
+   jerarquía, respuesta al toque y consistencia entre pantallas.
+   ===================================================================== */
+:root{
+  --gold-hi:#FFF6C8;--gold:#ECC26A;--gold-lo:#C9973F; /* >=5,7:1 sobre --bg */
+  --r-lg:18px;--r-md:14px;--r-sm:10px;
+  --shadow-card:0 10px 30px rgba(4,8,18,.34),inset 0 1px 0 rgba(255,255,255,.05);
+  --ease:cubic-bezier(.2,.8,.25,1);
+}
+/* Contraste: el degradado dorado ya no cae a tonos 2,8:1 */
+.hub-wordmark,.sec-title{background:linear-gradient(180deg,var(--gold-hi) 0%,var(--gold) 34%,var(--gold-lo) 58%,#F0CD78 76%,var(--gold-lo) 100%);-webkit-background-clip:text;background-clip:text}
+.hub-action-copy,.cta-title{background:linear-gradient(180deg,var(--gold-hi) 0%,var(--gold) 52%,var(--gold-lo) 100%);-webkit-background-clip:text;background-clip:text}
+.cta-kicker{color:#F5D48A}
+.hub-subtitle{color:#EFE3C2;font-size:12.5px}
+/* Tipografía y ritmo */
+body{font-size:15px}
+h2{font-size:20px;letter-spacing:.2px}
+h3{font-size:16.5px;letter-spacing:.2px}
+.dim{line-height:1.45}
+.small{line-height:1.4}
+.title{letter-spacing:.2px}
+button,.btn{transition:transform .13s var(--ease),filter .13s ease,border-color .15s ease,background .15s ease,box-shadow .15s ease}
+button:focus-visible,.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.pri{color:#FFF8E6;text-shadow:0 1px 2px rgba(60,32,4,.55);box-shadow:0 6px 18px rgba(139,87,18,.34),inset 0 1px 0 rgba(255,240,190,.35)}
+button.sel,.seg button.sel,.sec-seg button.sel{box-shadow:inset 0 0 0 1px rgba(245,185,66,.55),0 0 0 2px rgba(245,185,66,.14)}
+.card,.sec-card{border-radius:var(--r-md);box-shadow:var(--shadow-card)}
+.chip{padding:4px 10px;font-weight:700}
+select,input[type=text],input[type=number],textarea{transition:border-color .15s ease,box-shadow .15s ease}
+select:focus,input:focus,textarea:focus{border-color:rgba(245,185,66,.65);box-shadow:0 0 0 3px rgba(245,185,66,.14);outline:none}
+/* Hub: jerarquía — una acción manda, el resto acompaña */
+.hub-mid{gap:10px}
+.hub-action{min-height:66px;border-radius:var(--r-lg)}
+.hub-action:active{transform:scale(.975)}
+.hub-action-continue{border-color:rgba(245,211,139,.85);box-shadow:inset 0 1px 0 rgba(255,240,178,.2),0 8px 24px rgba(4,8,14,.3)}
+.dock{padding-top:6px}
+.dock button span.dock-name{font-size:11.5px}
+.cta-banner{border-radius:var(--r-md);background:linear-gradient(90deg,rgba(10,23,31,.34),rgba(17,27,31,.18));backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.cta-go{min-height:46px;border-radius:12px}
+/* Barra de acción fija (Empezar siempre visible sin scroll) */
+.sec-startbar{position:sticky;bottom:0;z-index:6;padding:10px 2px calc(var(--sab) + 6px);background:linear-gradient(180deg,transparent,rgba(7,11,22,.88) 38%);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.sec-startbar .sec-action,.sec-startbar button{min-height:58px;font-size:18px}
+/* Pantallas: entrada suave */
+.screen,.screen-sec{animation:hfScreenIn .26s var(--ease) both}
+@keyframes hfScreenIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+/* Modales: entrada/salida y hoja en móvil */
+#modal{animation:hfFadeIn .18s ease both}
+#modal>div{border-radius:20px;box-shadow:0 28px 70px rgba(2,6,16,.6),inset 0 1px 0 rgba(255,255,255,.06);animation:hfModalIn .24s var(--ease) both;overscroll-behavior:contain}
+#modal.hf-modal-out{animation:hfFadeOut .16s ease both}
+#modal.hf-modal-out>div{animation:hfModalOut .16s ease both}
+@keyframes hfFadeIn{from{opacity:0}to{opacity:1}}
+@keyframes hfFadeOut{from{opacity:1}to{opacity:0}}
+@keyframes hfModalIn{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes hfModalOut{from{opacity:1;transform:none}to{opacity:0;transform:translateY(10px) scale(.985)}}
+#modal button{min-height:46px}
+#toast{animation:hfToastIn .22s var(--ease) both;font-weight:700}
+@keyframes hfToastIn{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translate(-50%,0)}}
+@media (max-width:600px){
+  #modal{align-items:flex-end;padding:0}
+  #modal>div{max-width:100%;border-radius:22px 22px 0 0;border-bottom:0;padding:18px 16px calc(16px + var(--sab));max-height:92dvh}
+  #modal.codex-modal-active{align-items:flex-start}
+}
+/* Partida: HUD y cajón legibles de un vistazo */
+.hud-top{box-shadow:0 6px 20px rgba(4,8,18,.3)}
+.hud-bot{box-shadow:0 -6px 20px rgba(4,8,18,.3)}
+.res{font-variant-numeric:tabular-nums}
+.info{font-size:13.5px;line-height:1.4;border-radius:var(--r-md)}
+.drawer button{transition:transform .13s var(--ease),border-color .15s ease,background .15s ease}
+.drawer button.sel{box-shadow:inset 0 0 0 1px rgba(245,185,66,.6),0 0 14px rgba(245,185,66,.16)}
+.drawer button:active{transform:scale(.96)}
+.zoomctl button{border-radius:14px;box-shadow:0 6px 16px rgba(4,8,18,.35)}
+.tip{border-radius:var(--r-md)}
+/* Scrollbars discretas donde hay scroll */
+.scroll,.sec-wrap,.ef-body{scrollbar-width:thin;scrollbar-color:rgba(245,185,66,.32) transparent}
+.scroll::-webkit-scrollbar,.sec-wrap::-webkit-scrollbar{width:5px}
+.scroll::-webkit-scrollbar-thumb,.sec-wrap::-webkit-scrollbar-thumb{background:rgba(245,185,66,.28);border-radius:99px}
+@media (prefers-reduced-motion:reduce){
+  .screen,.screen-sec,#modal,#modal>div,#toast{animation:none!important}
+  button,.btn,.drawer button{transition:none!important}
+}
+
+#modal.hf-modal-out{pointer-events:none}
