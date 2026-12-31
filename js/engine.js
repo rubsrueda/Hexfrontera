@@ -168,6 +168,7 @@
       const m = HF.generateMap({ R: o.R, seed: o.seed, biome: o.biome, factions: nF });
       g.cells = m.cells; caps = m.caps; g._grid = m.grid;
     }
+    g.goalCaps = (caps||[]).map((ci,fi)=> fi>0?ci:null).filter(ci=>ci!=null);
     // Nombres históricos para los asentamientos que ya trae el mapa (las
     // capitales primero). Se evitan repetidos dentro de la misma partida.
     const nameCell = c => {
@@ -2578,6 +2579,21 @@
     return r;
   };
 
+  // Eliminar una unidad propia. Antes la UI mutaba c.u directamente sin
+  // registrarlo y la repetición se desincronizaba (V75E7: reclutar sobre
+  // la casilla liberada fallaba al reconstruir). Tipo 13 en el replayLog.
+  HF.deleteUnit = function (g, ci) {
+    const f = g.f[g.cur], c = g.cells[ci];
+    if (g.over) return { ok: false, msg: 'Partida terminada' };
+    if (!c || !c.u || c.u.owner !== g.cur) return { ok: false, msg: 'No puedes eliminar esa unidad' };
+    if (f.human && !g.noReplay) snap(g);
+    if (c.u.cargo) { const cargo = c.u.cargo; c.u = cargo; cargo.mv = 0; }
+    else c.u = null;
+    if (g.replayLog && !g.noReplay) g.replayLog.push([13, ci]);
+    HF.updateFog(g);
+    return { ok: true };
+  };
+
   // Banca de la capital: compra cualquier recurso pagando oro.
   // Precio por unidad = (producción de oro / producción del recurso) * fee.
   // Ej.: 45 oro, 22 comida, 24 madera → 50 comida = 45/22 * 1.1 * 50 = 112.5 oro.
@@ -2823,7 +2839,20 @@
     if (gl.type === 'territory' && HF.territory(g, 0) >= gl.n) return finish(g, 0, 'Territorio de ' + gl.n + ' casillas');
     if (gl.type === 'city' && g.cells.filter(c => c && c.o === 0 && c.b === B.CIUDAD).length >= gl.n) return finish(g, 0, 'Ciudades suficientes');
     if (gl.type === 'maxTurns' && g.turn > gl.n) return finish(g, -1, 'Se acabó el tiempo');
+    if (gl.type === 'capital') {
+      const caps = g.goalCaps || [];
+      if (caps.some(ci => g.cells[ci] && g.cells[ci].o === 0)) return finish(g, 0, 'Reto logrado: capital conquistada en ' + g.turn + ' turnos');
+      if (g.turn > gl.n) return finish(g, -1, 'Reto no logrado: la capital sigue en pie tras ' + gl.n + ' turnos');
+    }
     if (has(me, 'WIN_BLITZKRIEG') && g.turn > HF.CFG.win.blitzTurn) return finish(g, -1, 'Blitzkrieg: demasiado lento');
+  };
+  HF.challengeResult = function (g) {
+    const gl = (g && g.goal) || {};
+    if (gl.type !== 'capital') return null;
+    const caps = g.goalCaps || [];
+    const taken = caps.some(ci => g.cells[ci] && g.cells[ci].o === 0);
+    return { type:'capital', turns: gl.n, turn: g.turn, achieved: taken && g.turn <= gl.n,
+      done: !!g.over, won: !!(g.over && g.over.won) };
   };
   HF.winTag = (g, f) => {
     // C2.1.1 · PYRAMID_STAND_15T: el monumento intacto durante N turnos da la partida

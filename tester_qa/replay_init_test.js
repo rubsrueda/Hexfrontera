@@ -167,5 +167,22 @@ for (const [seed, biome] of [[42, 'forest'], [818512020, 'plains']]) {
   else console.log('ok   resumen viejo: sin foto pero reconstruye (semilla compatible)');
 }
 
+// Regresión V75E7 (30-12-2026): eliminar una unidad propia y reclutar
+// sobre su casilla debe reproducirse; antes la UI mutaba c.u sin
+// registrarlo y 20/193 acciones fallaban al reconstruir.
+{
+  const HF = load();
+  const g = HF.newGame({ mode: 'skirmish', seed: 818512020, R: 9, biome: 'plains',
+    fog: 'FULL', difficulty: 'easy', goal: { type: 'conquer' }, meta: {},
+    factions: [tribe, rival] });
+  const unit = g.cells.find(c => c && c.u && c.u.owner === 0);
+  ok(HF.deleteUnit(g, unit.i).ok && !g.cells[unit.i].u, 'deleteUnit elimina la unidad propia');
+  ok(g.replayLog.some(t => t[0] === 13 && t[1] === unit.i), 'deleteUnit queda en el replayLog (tipo 13)');
+  for (let t = 0; t < 4 && !g.over; t++) HF.endTurn(g, HF.aiPlay);
+  const payload = JSON.parse(JSON.stringify(HF.replayPayload(g)));
+  const sum = HF.replaySummary(payload);
+  ok(sum.hasInit && sum.errors === 0, 'replay con deleteUnit: 0 errores');
+}
+
 if (fail) { console.error(fail + ' fallos'); process.exit(1); }
 console.log('TODO OK');

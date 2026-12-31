@@ -2469,7 +2469,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Crisis: produces 💰+{ingreso_oro} y 🪵+0, la banca ni cotiza tu madera. Lo escaso se vende caro: toma la casilla 🪵 marcada.",
       "mensaje_key": "tutorial.flw47",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "escasez_madera_sin_produccion",
@@ -2507,9 +2507,9 @@
     {
       "codigo_flujo": "FLW-48",
       "dominio": "banca",
-      "prioridad": 7,
+      "prioridad": 24,
       "solo_ui": true,
-      "mensaje_jugador": "La madera escasa se vende cara: 1🪵→{ratio_madera}💰. Toca tu capital → 🏦 Banca y vende {vende_madera}🪵 por {recibe_oro}💰.",
+      "mensaje_jugador": "Tu capital tiene banca; cotiza según lo que falte.",
       "mensaje_key": "tutorial.flw48",
       "activa": true,
       "condiciones": [
@@ -2553,7 +2553,7 @@
       "solo_ui": true,
       "mensaje_jugador": "Oro bajo ({oro_stock}💰). En la banca de tu capital, el empréstito da +{prestamo_importe}💰 ahora y cuesta {prestamo_coste_turno}/turno durante {prestamo_turnos} turnos: deuda para crecer, no dinero gratis.",
       "mensaje_key": "tutorial.flw49",
-      "activa": true,
+      "activa": false,
       "condiciones": [
         {
           "condicion_id": "oro_bajo_emprestito_disponible",

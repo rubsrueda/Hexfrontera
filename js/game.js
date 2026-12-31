@@ -22,7 +22,7 @@
 
   const goalText = g => {
     const gl = g.goal || {};
-    return { conquer: 'Conquista: elimina todas las ciudades rivales', survive: `Sobrevive hasta el turno ${gl.n}`, gold: `Reúne ${gl.n} de oro`, territory: `Controla ${gl.n} casillas`, city: `Ten ${gl.n} ciudades`, maxTurns: `Gana antes del turno ${gl.n}` }[gl.type] || 'Conquista';
+    return { conquer: 'Conquista: elimina todas las ciudades rivales', survive: `Sobrevive hasta el turno ${gl.n}`, gold: `Reúne ${gl.n} de oro`, territory: `Controla ${gl.n} casillas`, city: `Ten ${gl.n} ciudades`, maxTurns: `Gana antes del turno ${gl.n}`, capital: `Reto: conquista una capital rival en ≤ ${gl.n} turnos` }[gl.type] || 'Conquista';
   };
 
   HF.onlineResult = function (g, seat) {
@@ -279,9 +279,9 @@
       }
     }
     // ---------- Chip de economía (HUD) ----------
-    // Ratio de banca de la madera siempre visible: la escasez se ve de un
-    // vistazo. Los avisos de crisis viven en el sistema de flujos dinámico
-    // del tutorial (FLW-47/48/49), no en un panel paralelo.
+    // Ratio de banca discreto: está ahí para quien se fije, sin explicar
+    // la jugada. (Futuro posible: solo en la versión de pago; hoy no se
+    // restringe el acceso.)
     const crisisEn = () => HF.lang && HF.lang() === 'en';
     function crisisChip() {
       const f = g.f[P];
@@ -289,8 +289,8 @@
       const q = HF.bankQuote(g, f, 'wood');
       const en = crisisEn();
       return q
-        ? `<span style="display:inline-flex;flex-direction:column;align-items:center;line-height:1.15;white-space:nowrap" title="${en ? 'Bank: scarce wood sells dear' : 'Banca: la madera escasa se vende cara'}"><span>🏦</span><span>🪵1→${Math.round(q.rate * 10) / 10}💰</span></span>`
-        : `<span style="display:inline-flex;flex-direction:column;align-items:center;line-height:1.15;white-space:nowrap" title="${en ? 'No wood income: the bank does not quote wood yet' : 'Sin ingreso de madera: la banca aún no la cotiza'}"><span>🏦</span><span>🪵—💰</span></span>`;
+        ? `<span style="display:inline-flex;flex-direction:column;align-items:center;line-height:1.15;white-space:nowrap;opacity:.75;font-size:.85em" title="${en ? 'Capital bank' : 'Banca de la capital'}"><span>🏦</span><span>🪵1→${Math.round(q.rate * 10) / 10}💰</span></span>`
+        : `<span style="display:inline-flex;flex-direction:column;align-items:center;line-height:1.15;white-space:nowrap;opacity:.75;font-size:.85em" title="${en ? 'Capital bank' : 'Banca de la capital'}"><span>🏦</span><span>🪵—💰</span></span>`;
     }
     function clearSel() { st.sel = -1; st.opts = new Map();
       if (HF.tutorialEvaluator && HF.tutorialEvaluator.setSelectedCell) HF.tutorialEvaluator.setSelectedCell(-1);
@@ -440,20 +440,8 @@
         return;
       }
 
-      const u = c.u;
-      // Snap para poder deshacer
-      if (f.human && !g.noReplay) HF.snap(g);
-      // Si lleva cargo, soltar la unidad transportada (se queda en la casilla)
-      if (u.cargo) {
-        const cargo = u.cargo;
-        c.u = null;
-        // El barco desaparece, el carga queda en la misma casilla
-        g.cells[ci].u = cargo;
-        cargo.mv = 0;
-        // Ajustar owner si es necesario (el carga era del mismo dueño)
-      } else {
-        c.u = null;
-      }
+      const r = HF.deleteUnit(g, ci);
+      if (!r.ok) return;
       HF.sfx('click');
       HF.toast('Unidad eliminada');
       clearSel();
@@ -503,11 +491,7 @@
         ${canLoan ? `<button id="bankLoan" class="loanbtn" style="width:100%">${costIcon('gold')} Solicitar empréstito</button>` : `<div class="dim small">Préstamo activo: ${f.loan.turns} turnos · ${f.loan.perTurn}/turno</div>`}
         <br><button id="bankClose" class="big" style="width:100%">Cerrar</button>`, m => {
         let giveRes = null, getRes = null;
-        // Si la banca paga caro la madera escasa (ratio >=3, flujo FLW-48),
-        // la venta viene preseleccionada (10🪵 → oro); el jugador puede
-        // cambiarla, solo se le ahorra buscar los botones.
-        const woodQ = HF.bankQuote && HF.bankQuote(g, f, 'wood');
-        const crSell = !!(woodQ && woodQ.rate >= 3 && st.wood >= 1);
+        // Sin preselección: qué vender y cuánto lo descubre el jugador.
         const inp = m.querySelector('#bankQty');
         const quote = m.querySelector('#bankQuote');
         const ok = m.querySelector('#bankOk');
@@ -549,7 +533,6 @@
           b.onclick = () => { getRes = b.dataset.res; setSel('bank-get', getRes, true); paint(); };
         });
         inp.oninput = paint;
-        if (crSell) { giveRes = 'wood'; getRes = 'gold'; inp.value = 10; setSel('bank-give', giveRes, true); setSel('bank-get', getRes, true); }
         paint();
         ok.onclick = () => {
           const qty = Math.max(1, Math.floor(+inp.value || 0));
@@ -1932,30 +1915,11 @@
         <div class="small">★ Victoria<br>${g.turn <= m.par ? '★' : '☆'} En ≤ ${m.par} turnos<br>${res.stars === 3 || (res.stars === 2 && g.turn > m.par) ? '★' : '☆'} ${HF.CHTXT[m.challenge]}</div>`;
       }
       if (g.mode === 'daily') extra = `<div style="text-align:center;font-size:20px">${res.official ? (won ? 'Resultado oficial ' + HF.medal(g.turn) : 'Intento oficial fallido') : 'Práctica (no cuenta)'}</div>`;
-      const kd = s.lost ? (s.kills / s.lost).toFixed(2) : (s.kills ? '∞' : '0.00');
-      // Fase 2: por qué se ganó/perdió, en términos económicos y con datos
-      // reales (ingresos finales, territorio, banca y deuda de la partida).
-      let ecoCard = '';
-      if (HF.economicSummary) {
-        const es = HF.economicSummary(g, P), en = HF.lang && HF.lang() === 'en';
-        const r = es.rival;
-        const bankTxt = es.bankOps
-          ? (en ? `🏦 Bank: ${es.bankOps} trades · gave 💰${es.bankGiven.gold} 🌾${es.bankGiven.food} 🪵${es.bankGiven.wood} → got 💰${es.bankGot.gold} 🌾${es.bankGot.food} 🪵${es.bankGot.wood}`
-                : `🏦 Banca: ${es.bankOps} operaciones · entregaste 💰${es.bankGiven.gold} 🌾${es.bankGiven.food} 🪵${es.bankGiven.wood} → recibiste 💰${es.bankGot.gold} 🌾${es.bankGot.food} 🪵${es.bankGot.wood}`)
-          : (en ? '🏦 Bank: never used — scarce resources were left unsold' : '🏦 Banca: sin usar; lo escaso quedó sin vender');
-        const loanTxt = es.loansTaken
-          ? (en ? `💳 Loans: ${es.loansTaken} (+${es.loanBorrowed}💰 borrowed)${es.loanActive ? ` · still owing ${es.loanActive.perTurn}/turn for ${es.loanActive.turns} turns` : ' · repaid'}`
-                : `💳 Empréstitos: ${es.loansTaken} (+${es.loanBorrowed}💰 pedidos)${es.loanActive ? ` · aún debes ${es.loanActive.perTurn}/turno durante ${es.loanActive.turns} turnos` : ' · deuda saldada'}`)
-          : (en ? '💳 Loans: none' : '💳 Empréstitos: ninguno');
-        ecoCard = `<div class="card" style="margin-top:8px;text-align:left">
-          <b>${en ? '📊 Why: the economy' : '📊 Por qué: la economía'}</b>
-          <div class="small" style="margin-top:4px">${en ? 'Final income' : 'Ingresos finales'}: 💰+${es.income.gold} 🌾+${es.income.food} 🪵+${es.income.wood}/${en ? 'turn' : 'turno'} · ${en ? 'net' : 'neto'} 💰${es.net.gold >= 0 ? '+' : ''}${es.net.gold} 🌾${es.net.food >= 0 ? '+' : ''}${es.net.food}</div>
-          <div class="small">📍 ${es.cells} ${en ? 'hexes' : 'hexágonos'} · 🏙️ ${es.cities} ${en ? 'cities' : 'ciudades'} · 🏘️ ${es.towns} · ⚔️ ${es.units} ${en ? 'units' : 'unidades'}${r ? ` · ${en ? 'best rival' : 'mejor rival'}: 💰+${r.income.gold} 🌾+${r.income.food} 🪵+${r.income.wood}, ${r.cells} ${en ? 'hexes' : 'hexágonos'}` : ''}</div>
-          <div class="small">${bankTxt}</div>
-          <div class="small">${loanTxt}</div>
-          <div class="small" style="margin-top:4px"><b>${en ? 'Federati is won with resources and debt, not only with armies.' : 'Federati se gana con recursos y deuda, no solo con ejércitos.'}</b></div>
-        </div>`;
+      if (g.goal && g.goal.type === 'capital' && HF.challengeResult) {
+        const cr = HF.challengeResult(g);
+        extra = `<div style="text-align:center;font-size:20px">${cr.achieved ? '🏆 Reto logrado' : 'Reto no logrado'} · capital en ≤ ${cr.turns} turnos · usado: ${cr.turn}</div>` + extra;
       }
+      const kd = s.lost ? (s.kills / s.lost).toFixed(2) : (s.kills ? '∞' : '0.00');
       const elapsed = g.over.elapsedMs != null ? g.over.elapsedMs : Math.max(0, (g.endedAt || Date.now()) - g.startedAt);
       const duration = HF.formatGameDuration(elapsed);
       HF.modal(`<h2 style="text-align:center">${won ? '🏆 ¡Victoria!' : '💀 Derrota'}</h2><div style="text-align:center" class="dim">${HF.esc(g.over.reason)} · Turno ${g.turn} · Duración total: <b>${duration}</b> ${g.over.cause ? `<span class="dim small">Causa: ${HF.esc(g.over.cause)}</span>` : ''}</div>${extra}
@@ -1972,7 +1936,7 @@
           <div class="row"><b>🏆 Récords del Mapa</b>${g.online ? '' : `<span class="dim small">Tu puntuación: <b style="color:var(--acc)">${score.toLocaleString()} pts</b><span id="myRank"></span></span>`}</div>
           <div id="mapLB" class="dim small" style="margin-top:6px">Cargando clasificación mundial…</div>
         </div>
-        <div class="dim small" style="text-align:center">Conquistadas ${s.captured} · Edificios ${s.built} · Deserciones ${s.deserts}</div>${ecoCard}<br>
+        <div class="dim small" style="text-align:center">Conquistadas ${s.captured} · Edificios ${s.built} · Deserciones ${s.deserts}</div><br>
         <button id="btnShareMap" class="pri" style="width:100%;margin-bottom:6px">🔗 Enlace corto del mapa</button>
         <button id="btnShareReplay" style="width:100%;margin-bottom:6px">🎬 Compartir Repetición</button>
         <div class="dim small" style="text-align:center;margin:2px 0 6px">${HF.t('FB_PROMPT')}</div>
@@ -2133,7 +2097,7 @@
     // Prólogo cinematográfico: solo la primera vez (configurable en Ajustes).
     // Se omite en el tutorial de primer contacto (_tutorial).
     if (!g._tutorial && HF.introCrawl) HF.introCrawl(g);
-    if (g.turn === 1 && g.mode !== 'skirmish' || g.mode === 'daily') {
+    if ((g.turn === 1 && g.mode !== 'skirmish') || g.mode === 'daily' || (g.meta && g.meta.challenge && g.turn === 1)) {
       const m = g.meta || {};
       HF.modal(`<h3>${HF.esc(m.name || 'Desafío')}</h3><p>${goalText(g)}</p>${m.par ? `<div class="dim small">★ en ≤ ${m.par} turnos · ★ ${HF.CHTXT[m.challenge]}</div>` : ''}<br><button class="pri" id="x" style="width:100%">¡Vamos!</button>`, mm => mm.querySelector('#x').onclick = HF.closeModal);
     }
@@ -2181,9 +2145,13 @@
       <div class="dim small">9 caracteres. Quien lo abra jugará exactamente esta escaramucha.</div>
       <textarea readonly id="mapUrl" style="min-height:52px;margin-top:8px">${HF.esc(short)}</textarea>
       <div class="dim small" style="margin-top:4px">Semilla ${HF.esc(String(g.seed))} · ${HF.SIZES[HF.links.fromGame(g).size].name} · ${HF.BIOMES[g.biome].name}</div>
-      <div class="row" style="margin-top:8px"><button id="cpMap" class="pri grow">Copiar enlace</button><button id="xMap">Cerrar</button></div>`, m => {
+      <div class="dim small" style="margin-top:8px">🏆 Reto: conquista una capital rival en ≤ 5 turnos, mismo mapa.</div>
+      <textarea readonly id="retoUrl" style="min-height:52px;margin-top:4px">${HF.esc(HF.links.challengeUrl(HF.links.fromGame(g), 5))}</textarea>
+      <div class="row" style="margin-top:8px"><button id="cpMap" class="pri grow">Copiar enlace</button><button id="cpReto" class="grow">Copiar reto</button><button id="xMap">Cerrar</button></div>`, m => {
       const cp = m.querySelector('#cpMap');
       if (cp) cp.onclick = () => copy(short);
+      const cpr = m.querySelector('#cpReto');
+      if (cpr) cpr.onclick = () => copy(HF.links.challengeUrl(HF.links.fromGame(g), 5));
       m.querySelector('#xMap').onclick = HF.closeModal;
     });
   };

@@ -1285,7 +1285,7 @@
       "tutorial.flw45": "Hay niebla cercana: explora para revelar el mapa",
       "tutorial.flw46": "Unidad en zona de peligro: muévela a posición segura",
       "tutorial.flw47": "Crisis: produces 💰+{ingreso_oro} y 🪵+0, la banca ni cotiza tu madera. Lo escaso se vende caro: toma la casilla 🪵 marcada.",
-      "tutorial.flw48": "La madera escasa se vende cara: 1🪵→{ratio_madera}💰. Toca tu capital → 🏦 Banca y vende {vende_madera}🪵 por {recibe_oro}💰.",
+      "tutorial.flw48": "Tu capital tiene banca; cotiza según lo que falte.",
       "tutorial.flw49": "Oro bajo ({oro_stock}💰). En la banca de tu capital, el empréstito da +{prestamo_importe}💰 ahora y cuesta {prestamo_coste_turno}/turno durante {prestamo_turnos} turnos: deuda para crecer, no dinero gratis.",
       "tutorial.flw99": "Sin acciones útiles pendientes: finaliza turno"
     },

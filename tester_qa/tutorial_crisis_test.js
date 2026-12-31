@@ -1,7 +1,7 @@
 'use strict';
-// Crisis de banca/deuda como FLUJOS DINÁMICOS del tutorial (FLW-47/48/49),
-// no como panel paralelo: predicados del evaluador sobre estado real,
-// flujos del bundle y resumen económico de fin de partida. Motor real.
+// Banca discreta (corrección de Ruben, 30-12-2026): una sola burbuja
+// suave por partida, sin cifras que resuelvan la jugada; FLW-47/49
+// desactivados. Los predicados del evaluador siguen existiendo.
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -57,7 +57,8 @@ const unit = g.cells.find(c => c && c.u && c.u.owner === 0);
 ok(HF.options(g, unit.i).has(woodIdx), 'la madera marcada es alcanzable en el turno 1');
 ok(!cond('banca_madera_ratio_favorable').ok, 'FLW-48 no dispara sin producción de madera');
 let matched = ev.evalAllFlows(flows, g).map(x => x.flow.codigo_flujo);
-ok(matched[0] === 'FLW-47', 'evaluador: FLW-47 es la sugerencia ganadora al empezar');
+ok(!matched.includes('FLW-47') && !matched.includes('FLW-49'),
+  'evaluador: FLW-47/49 desactivados, no insisten');
 
 // Tomarla: escasez relativa -> ratio favorable.
 ok(HF.act(g, unit.i, woodIdx, 'atk').ok && g.cells[woodIdx].o === 0, 'unidad toma la casilla de madera');
@@ -90,9 +91,12 @@ ok(!cond('oro_bajo_emprestito_disponible').ok, 'FLW-49 no dispara con oro de sob
 
 // Interpolación de cifras en el texto de la burbuja.
 const flow48 = flows.find(f => f.codigo_flujo === 'FLW-48');
-const txt = flow48.mensaje_jugador.replace(/\{(\w+)\}/g, (m, k) =>
-  ({ ratio_madera: 5.5, vende_madera: 10, recibe_oro: 55 })[k] ?? m);
-ok(!txt.includes('{') && txt.includes('5.5') && txt.includes('55'), 'mensaje FLW-48 interpola cifras reales');
+ok(flow48.activa && flow48.prioridad >= 20, 'FLW-48 activo con prioridad baja');
+ok(!/\{|\d/.test(flow48.mensaje_jugador), 'mensaje FLW-48 sin cifras: no resuelve la jugada');
+ok(!flows.find(f => f.codigo_flujo === 'FLW-47').activa &&
+   !flows.find(f => f.codigo_flujo === 'FLW-49').activa, 'FLW-47/49 desactivados en el bundle');
+const sugSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'tutorial_sugerencias.js'), 'utf8');
+ok(sugSrc.includes('bankHintShownFor'), 'banca: una sola burbuja por partida');
 
 // Resumen económico de fin de partida (se queda, no es tutorial).
 const es = HF.economicSummary(g, 0);
@@ -105,7 +109,10 @@ ok(HF.economicSummary(g, 0).loansTaken === 0, 'undo trunca el registro económic
 // Sin panel paralelo: game.js ya no pinta crisis propia.
 const gameSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'game.js'), 'utf8');
 ok(!gameSrc.includes('hfCrisis') && !gameSrc.includes('crisisRender'), 'game.js sin panel de crisis paralelo');
-ok(gameSrc.includes('crisisChip'), 'chip de economía del HUD conservado');
+ok(gameSrc.includes('crisisChip'), 'chip de banca del HUD conservado, discreto');
+ok(!gameSrc.includes('ecoCard') && !gameSrc.includes('Federati se gana'),
+  'resumen final sin tarjeta económica ni frase de tesis');
+ok(!gameSrc.includes('crSell'), 'modal de banca sin venta preseleccionada');
 
 console.log('\n' + (fail ? 'CON FALLOS (' + fail + ')' : 'TODO OK'));
 process.exit(fail ? 1 : 0);

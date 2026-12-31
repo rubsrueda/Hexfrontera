@@ -567,22 +567,7 @@
           if (g.over) return { ok: false, msg: 'Partida terminada' };
           return HF.loan(g, ci);
         }
-        if (action.k === 'delete') {
-          const ci = action.ci;
-          const f = g.f[g.cur], c = g.cells[ci];
-          if (g.over) return { ok: false, msg: 'Partida terminada' };
-          if (!c || !c.u || c.u.owner !== g.cur) return { ok: false, msg: 'No puedes eliminar esa unidad' };
-          if (f.human && !g.noReplay) HF.snap(g);
-          if (c.u.cargo) {
-            const cargo = c.u.cargo;
-            c.u = null;
-            g.cells[ci].u = cargo;
-            cargo.mv = 0;
-          } else {
-            c.u = null;
-          }
-          return { ok: true };
-        }
+        if (action.k === 'delete') return HF.deleteUnit(g, action.ci);
         if (action.k === 'diplomacy' && HF.Diplomacy) {
           const d = HF.Diplomacy, seat = entry.seat - 1;
           let result;
