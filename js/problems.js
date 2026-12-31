@@ -240,11 +240,11 @@
    * cierre fuerte con ruido y fase de banca): trivial o imposible no
    * entra al pool; en banda entra como candidato local al pool del
    * reto diario y se comparte por enlace igual que los de base.
-   * Siguiente paso (diseño anotado, sin implementar): reto mensual de
-   * crear — el reto diario de un día al mes (o cada 15 días) no es
-   * jugar, es crear un mapa-problema; los mejores, filtrados por la IA
-   * y por votos de jugadores, entran al pool. Ver
-   * Actividades/actividades_pendientes/problemas.md.
+   * Reto de crear: los días 1 y 16 el reto diario es crear un problema
+   * que pase el filtro (js/progress.js, HF.recordProblemCreated), desde
+   * una posición marcada o desde el editor de mapas. Los creados quedan
+   * candidatos locales/compartibles y se intenta publicarlos en
+   * hf_problems; si la tabla no responde, quedan en cola local.
    * ===================================================================== */
 
   function suggestObjectives(g) {
@@ -461,6 +461,39 @@
     return HF.store.set('problem_candidates', list.slice(0, 30));
   }
 
+  /* Publicación en la biblioteca hf_problems, preparada sin romper si
+   * la tabla aún no existe o no admite escritura desde el cliente:
+   * se intenta vía nube y, si no sale, el problema queda en cola local
+   * (problem_publish_queue) para reintentarlo; mientras tanto funciona
+   * como candidato local y por enlace. */
+  function publishQueue() {
+    if (!HF.store) return [];
+    const list = HF.store.get('problem_publish_queue', []);
+    return Array.isArray(list) ? list : [];
+  }
+  async function publish(p) {
+    const err = validate(p);
+    if (err) return { ok: false, queued: false, msg: err };
+    let code = '';
+    try { code = await encode(p); } catch (e) { /* sin código no se publica */ }
+    if (code && HF.cloud && HF.cloud.publishProblem) {
+      try {
+        const r = await HF.cloud.publishProblem(p, code);
+        if (r && r.ok) {
+          if (HF.store) HF.store.set('problem_publish_queue',
+            publishQueue().filter(x => x.id !== p.id));
+          return { ok: true, queued: false };
+        }
+      } catch (e) { /* cae a la cola */ }
+    }
+    if (HF.store) {
+      const queue = publishQueue().filter(x => x.id !== p.id);
+      queue.unshift(p);
+      HF.store.set('problem_publish_queue', queue.slice(0, 30));
+    }
+    return { ok: false, queued: true };
+  }
+
   // Modal de marcado desde la partida: sugerencias del sistema, el
   // jugador elige tipo y ajusta límite y título; al confirmar, la IA
   // mide y dice el veredicto antes de meterlo en el pool.
@@ -511,13 +544,19 @@
         problem.difficulty = { label: mres.label, solveRate: mres.solveRate, trials: mres.trials, medianTurns: mres.medianTurns };
         const inBand = mres.verdict === 'banda';
         const saved = inBand && saveCandidate(problem);
+        // Reto de crear (días 1 y 16): si hoy toca y está en banda,
+        // cuenta como diario. Publicación preparada: si hf_problems
+        // responde se publica; si no, queda en cola local sin romper.
+        const created = inBand && HF.recordProblemCreated ? HF.recordProblemCreated(problem) : null;
+        if (inBand) publish(problem).catch(() => {});
         const verdict = mres.verdict === 'trivial'
           ? 'La IA lo resuelve siempre (' + mres.solved + '/' + mres.trials + '): es trivial y no entra en el reto diario. Prueba un límite menor u otro objetivo.'
           : mres.verdict === 'imposible'
             ? 'La IA no lo resuelve nunca (' + mres.solved + '/' + mres.trials + '): parece imposible y no entra en el reto diario. Prueba un límite mayor u otro objetivo.'
             : 'Está en banda: la IA lo resuelve el ' + Math.round(mres.solveRate * 100) + '% de las veces (' + mres.label +
               (mres.medianTurns ? ', mediana ' + mres.medianTurns + ' turnos' : '') + ').' +
-              (saved ? ' Entra como candidato al pool de tu reto diario.' : ' No se pudo guardar localmente; compártelo por enlace.');
+              (saved ? ' Entra como candidato al pool de tu reto diario.' : ' No se pudo guardar localmente; compártelo por enlace.') +
+              (created && created.official ? ' 🏆 Cuenta como reto diario de hoy ' + created.medal + '.' : '');
         HF.modal(`<h3>♟️ ${HF.esc(title)}</h3>
           <div class="dim small">${HF.esc(objectiveText(problem))} · ${HF.esc(difficultyText(problem))}</div>
           <p>${HF.esc(verdict)}</p>
@@ -535,6 +574,7 @@
     validate, objectiveText, difficultyText, makeGame, fromGame,
     encode, decode, play, openCode, share, shareUrls,
     suggestObjectives, measure, measureAsync, candidates, saveCandidate, mark,
+    publish, publishQueue,
     base: () => HF.problemBase || [],
     current: () => current
   };

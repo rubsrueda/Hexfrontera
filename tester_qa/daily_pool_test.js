@@ -33,7 +33,8 @@ const keyOf = d => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDat
 
 const HF = load();
 const base = HF.problems.base();
-ok(base.length === 12, 'base de 12 problemas en el pool');
+ok(base.length === 13, 'base de 13 problemas en el pool');
+ok(base.filter(p => p.objective.kind === 'capital').length >= 1, 'pool con problema de capital');
 
 // Sin botón ni pantalla aparte.
 const screens = fs.readFileSync(path.join(__dirname, '..', 'js', 'screens.js'), 'utf8');
@@ -42,18 +43,21 @@ ok(!screens.includes('id="problems"') && !screens.includes("go('problems')"), 'h
 ok(!problems.includes("screen('problems'"), 'sin pantalla de problemas');
 ok(screens.includes('probCode') && screens.includes('openCode'), 'pegar enlace/código dentro del reto diario');
 
-// Pool en 18 días: 12 problemas (cada uno una vez) y 6 partidas clásicas.
+// Pool en 19 días: 11 problemas sin repetirse, 6 clásicas y 2 días de
+// crear (1 y 16 de enero pisan el ciclo problema/clásica).
 const start = new Date(2026, 11, 30);
-let nProblem = 0, nClassic = 0;
+let nProblem = 0, nClassic = 0, nCreate = 0;
 const seen = new Map();
-for (let i = 0; i < 18; i++) {
+for (let i = 0; i < 19; i++) {
   const d = new Date(start); d.setDate(d.getDate() + i);
   const ch = HF.dailyChallenge(keyOf(d));
   if (ch.kind === 'problem') { nProblem++; seen.set(ch.problem.id, (seen.get(ch.problem.id) || 0) + 1); }
+  else if (ch.kind === 'create') { nCreate++; }
   else { nClassic++; ok(ch.spec && ch.spec.mode === 'daily' && ch.spec.goal.type === 'conquer', 'clásica ' + ch.key + ' es conquista diaria'); }
 }
-ok(nProblem === 12 && nClassic === 6, 'ciclo 18 días: ' + nProblem + ' problemas, ' + nClassic + ' clásicas');
-ok(seen.size === 12 && [...seen.values()].every(v => v === 1), 'los 12 rotan sin repetirse');
+ok(nProblem === 11 && nClassic === 6 && nCreate === 2,
+  'ciclo 19 días: ' + nProblem + ' problemas, ' + nClassic + ' clásicas, ' + nCreate + ' de crear');
+ok(seen.size === 11 && [...seen.values()].every(v => v === 1), 'los problemas del ciclo rotan sin repetirse');
 
 // Determinista por fecha y el reto puede salir problema.
 ok(HF.dailyChallenge(20261230).kind === 'problem', '2026-12-30 sale problema: ' + HF.dailyChallenge(20261230).name);

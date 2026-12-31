@@ -647,7 +647,9 @@
       const daily = HF.dailyChallenge();
       const factionWord = HF.tx ? HF.tx('facciones · niebla completa') : 'facciones · niebla completa';
       const start = doneToday ? HF.t('DAILY_PLAY_PRACTICE') : HF.t('DAILY_PLAY');
-      const sub = daily.kind === 'problem' && HF.problems
+      const sub = daily.kind === 'create'
+        ? '♟️ Marca una posición o convierte un mapa: que pase el filtro de la IA'
+        : daily.kind === 'problem' && HF.problems
         ? '♟️ ' + HF.problems.objectiveText(daily.problem) + ' · ' + HF.problems.difficultyText(daily.problem)
         : HF.BIOMES[daily.spec.biome].name + ' · ' + daily.spec.n + ' ' + factionWord;
       cta.innerHTML = `<div class="cta-banner"><img class="cta-parchment" src="art/boton-papiro.png" alt="" draggable="false"><div class="grow"><div class="cta-kicker">${HF.tx ? HF.tx('RETO DIARIO') : 'RETO DIARIO'}</div><b class="cta-title">${HF.esc(daily.name)}</b><div class="cta-sub">${HF.esc(sub)}</div></div><button id="daily" class="cta-go hub-metal-button">${HF.esc(start)}${doneToday ? '' : '<span class="art-dot">!</span>'}</button></div>`;
@@ -1111,20 +1113,26 @@
   HF.screen('daily', el => {
     const d = HF.dailyState(), k = HF.dailyKey(), ch = HF.dailyChallenge(k), today = d.date === k;
     const isProblem = ch.kind === 'problem';
-    const desc = isProblem && HF.problems
+    const isCreate = ch.kind === 'create';
+    const desc = isCreate
+      ? '♟️ Hoy el reto es crear: juega una partida y marca una posición como problema (menú ☰), o convierte un mapa del editor. Cuenta el primer problema que pase el filtro de la IA; los triviales e imposibles no cuentan ni penalizan.'
+      : isProblem && HF.problems
       ? '♟️ ' + HF.problems.objectiveText(ch.problem) + '<br>' + HF.problems.difficultyText(ch.problem) +
         (ch.problem.difficulty && ch.problem.difficulty.medianTurns ? ' · mediana ' + ch.problem.difficulty.medianTurns + ' turnos' : '')
       : HF.BIOMES[ch.spec.biome].name + ' · ' + ch.spec.n + ' facciones · Conquista total';
-    const medals = isProblem
+    const medals = isCreate
+      ? 'Medallas según la dificultad medida de tu problema: 🥇 difícil · 🥈 medio · 🥉 fácil.'
+      : isProblem
       ? (ch.problem.objective.kind === 'survive'
         ? 'Medallas: 🥇 aguantar el límite entero.'
         : 'Medallas: 🥇 en la mitad del límite · 🥈 hasta el 80% · 🥉 resolver.')
       : 'Medallas: 🥇 ≤12 turnos · 🥈 ≤18 · 🥉 más.';
     el.innerHTML = `<div class="screen">${header('Desafío diario')}<div class="scroll">
       <div class="card"><b>Reto ${k} · ${HF.esc(ch.name)}</b><div class="dim small">${desc}</div>
-      <p>Intentos hoy: ${today ? d.attempts : 0}<br>${today && d.best ? 'Resultado oficial: T' + d.best + ' ' + d.medal : 'Aún sin resultado oficial'}<br>🔥 Racha: ${d.streak}</p>
-      <div class="dim small">El primer intento del día es el oficial; los siguientes son práctica.<br>${medals}</div><br>
-      <button class="pri big" id="go" style="width:100%">${today && d.attempts ? 'Jugar (práctica)' : 'Jugar'}</button>
+      <p>Intentos hoy: ${today ? d.attempts : 0}<br>${today && d.best ? (isCreate ? 'Problema oficial creado · la IA lo resuelve el ' + d.best + '% ' + d.medal : 'Resultado oficial: T' + d.best + ' ' + d.medal) : 'Aún sin resultado oficial'}<br>🔥 Racha: ${d.streak}</p>
+      <div class="dim small">${isCreate ? 'El primer problema en banda del día es el oficial; los siguientes son práctica.' : 'El primer intento del día es el oficial; los siguientes son práctica.'}<br>${medals}</div><br>
+      <button class="pri big" id="go" style="width:100%">${isCreate ? 'Jugar y marcar una posición' : today && d.attempts ? 'Jugar (práctica)' : 'Jugar'}</button>
+      ${isCreate ? '<button id="createEditor" style="width:100%;margin-top:6px">♟️ Crear desde el editor de mapas</button>' : ''}
       ${isProblem ? '<button id="shareDailyProblem" style="width:100%;margin-top:6px">♟️ Compartir el problema de hoy</button>' : ''}</div>
       <div class="card"><b>Abrir un problema compartido</b>
         <div class="dim small">Pega el enlace o el código de un problema y juega la misma posición. No cuenta como reto diario.</div>
@@ -1132,13 +1140,15 @@
         <button id="probOpen" class="pri" style="width:100%;margin-top:6px">Jugar</button></div>
       <div class="card"><b>🌍 Top 20 mundial del Diario</b><div class="dim small">Solo resultados del primer intento oficial de hoy. Los mapas se rankean en la Comunidad.</div><div id="dailyLB" class="dim small" style="margin-top:6px">${HF.cloud && HF.cloud.online ? 'Consultando ranking mundial…' : 'Modo sin conexión · historial local'}</div>
         <button id="dailyMaps" style="width:100%;margin-top:6px">🌍 Ver Top de Mapas de la Comunidad</button></div>
-      <h3>Historial</h3>${d.history.length ? d.history.map(h => `<div class="small">${h.k} · ${h.kind === 'problem' ? '♟️ ' + HF.esc(h.name || 'Problema') + ' · ' : ''}T${h.turn} ${h.medal}</div>`).join('') : '<div class="dim small">Sin victorias aún</div>'}
+      <h3>Historial</h3>${d.history.length ? d.history.map(h => `<div class="small">${h.k} · ${h.kind === 'create' ? '♟️ Creado: ' + HF.esc(h.name || 'Problema') + ' · IA ' + h.turn + '% ' + h.medal : (h.kind === 'problem' ? '♟️ ' + HF.esc(h.name || 'Problema') + ' · ' : '') + 'T' + h.turn + ' ' + h.medal}</div>`).join('') : '<div class="dim small">Sin victorias aún</div>'}
     </div></div>`;
     wireBack(el);
     el.querySelector('#go').onclick = () => {
       if (isProblem) HF.problems.play(ch.problem, { daily: k });
       else HF.startGame(HF.makeGame(ch.spec, HF.loadTribe()));
     };
+    const createEditorBtn = el.querySelector('#createEditor');
+    if (createEditorBtn) createEditorBtn.onclick = () => HF.go('editor');
     const shareBtn = el.querySelector('#shareDailyProblem');
     if (shareBtn) shareBtn.onclick = () => HF.problems.share(ch.problem);
     el.querySelector('#probOpen').onclick = async () => {

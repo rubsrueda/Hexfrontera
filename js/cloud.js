@@ -516,6 +516,46 @@
     return !!r.ok;
   }
 
+  // ---------- biblioteca de problemas (hf_problems) ----------
+  // Publicación preparada: primero la RPC fn_hf_publish_problem (cuando
+  // exista, con fn_hf_auth y rate limit como el resto); si falta, se
+  // intenta el insert directo. Si la tabla aún no existe (SQL sin
+  // aplicar) o RLS lo deniega, devuelve ok:false sin romper y el
+  // llamador conserva el problema en su cola local.
+  async function publishProblem(problem, code) {
+    if (!problem || !code) return { ok: false, msg: 'Problema incompleto' };
+    const r = await rpcCheck('fn_hf_publish_problem', {
+      p_player: playerId(), p_secret: secretKey(),
+      p_id: String(problem.id || ''), p_title: String(problem.title || 'Problema'),
+      p_author_kind: problem.author === 'ia' ? 'ia' : 'humano',
+      p_objective: problem.objective || {}, p_payload: String(code),
+      p_difficulty: problem.difficulty || null
+    });
+    if (r.ok) return { ok: true, rpc: true };
+    if (!r.missing) return { ok: false, offline: !!r.offline, status: r.status, msg: r.msg };
+    const ins = await request('/hf_problems?on_conflict=id', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: {
+        id: String(problem.id || ''), title: String(problem.title || 'Problema'),
+        author_kind: problem.author === 'ia' ? 'ia' : 'humano',
+        author_id: playerId(), objective: problem.objective || {},
+        payload: String(code), difficulty: problem.difficulty || null,
+        status: 'published'
+      },
+      timeout: 9000
+    });
+    return { ok: !!ins.ok, status: ins.status || 0, offline: !!ins.offline };
+  }
+
+  // Problemas publicados de la biblioteca (lectura pública con RLS).
+  // Si la tabla no existe, devuelve [] y el pool sigue con base/local.
+  async function getPublishedProblems(limit) {
+    const r = await request('/hf_problems?status=eq.published&select=id,title,author_kind,objective,payload,difficulty,votes_down,plays,solves&order=created_at.desc&limit=' +
+      Math.max(1, Math.min(200, limit || 50)), { timeout: 6000 });
+    return r.ok && Array.isArray(r.data) ? r.data : [];
+  }
+
   // ---------- enlaces cortos de mapas del editor (?m=X9K2A) ----------
   // El mapa editado no se reconstruye con semilla: la nube guarda una fila
   // pequeña (código → v1:…). sql/short_links.sql.
@@ -738,6 +778,7 @@
 
   HF.cloud = {
     request, ping, initIdentity, ensureRegistered, insertLearnRows,
+    publishProblem, getPublishedProblems,
     playerId, secretKey, isPremium, recoveryEmail, verifyLicense,
     profileData, saveProfileCloud, saveProfileSoon, refreshProfile, linkDevice, restoreFromRow, setRecoveryEmail, recoverByEmail,
     generateSecretKey, setSecretKey,

@@ -183,5 +183,20 @@
       "trials": 10,
       "medianTurns": 2
     }
+  },
+  {
+    "id": "base-13",
+    "title": "La capital a la vista",
+    "objective": {
+      "kind": "capital",
+      "cell": 94,
+      "limit": 11
+    },
+    "difficulty": {
+      "label": "difícil",
+      "solveRate": 0.1,
+      "trials": 10,
+      "medianTurns": 11
+    }
   }
 ]

@@ -13,13 +13,18 @@
   candidato local + enlace compartible. Biblioteca persistente preparada en
   `supabase/hf_problems.sql` (solo `hf_*` con RLS), aún sin aplicar.
 
-## Siguiente paso: reto mensual de crear (diseño, sin implementar)
-- Una vez al mes (o cada 15 días), el reto diario no es jugar: es crear un
-  mapa-problema (marcar una posición o crearla en el editor).
-- Los creados ese día pasan el filtro IA (trivial/imposible fuera) y los
-  jugadores descartan los que no sirven (votos en `hf_problems.votes_down`).
-- Los que quedan entran al pool del reto diario para siempre.
-- Requiere: aplicar `hf_problems.sql`, publicar candidatos a la biblioteca
-  y leer el pool desde ella en vez de solo local/base.
-- Después: editor como problema (posición construida a mano) y problemas
-  contra otro humano.
+## Reto de crear y editor como problema (hecho)
+- Los días 1 y 16 de cada mes el reto diario es crear un problema:
+  marcar una posición en partida o convertir un mapa del editor
+  (botón «♟️ Problema» en la barra del editor, mismo marcado con
+  sugerencias y filtro IA). Cuenta como diario: primer problema en
+  banda oficial, racha y medalla según dificultad medida
+  (difícil 🥇, medio 🥈, fácil 🥉). Trivial/imposible no cuenta ni
+  penaliza.
+- Publicación preparada: al guardar en banda se intenta publicar en
+  `hf_problems` (RPC `fn_hf_publish_problem` cuando exista; si no,
+  insert directo); si la tabla no responde, queda en cola local
+  (`problem_publish_queue`) y sigue como candidato local/compartible.
+- Queda: aplicar `hf_problems.sql` (+ RPC de publicación con auth y
+  rate limit), leer el pool desde la biblioteca, votos de descarte
+  de jugadores y problemas contra otro humano.

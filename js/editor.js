@@ -64,11 +64,15 @@
   // Valida y arranca una partida con un mapa del editor/guardado. Devuelve false si no es jugable.
   // meta.mapId identifica el mapa para la clasificación; si no llega (mapa
   // guardado o del editor), se deriva un hash estable del propio mapa.
-  HF.playMap = (R, cells, seed, meta) => {
+  // Mapa del editor -> partida (sin arrancarla). Lo usan «Probar» y
+  // «Convertir en problema»: la posición construida a mano pasa por el
+  // mismo marcado con sugerencias y filtro IA que una partida viva.
+  // Devuelve { game } o { error }.
+  HF.mapToGame = (R, cells, seed, meta) => {
     const err = HF.validateMap(R, cells);
-    if (err) { HF.sfx('error'); HF.mapError(err); return false; }
+    if (err) return { error: err };
     const owners = [...new Set(cells.filter(c => c && c.cap && c.o >= 0).map(c => c.o))].sort();
-    if (!owners.includes(0)) { HF.sfx('error'); HF.mapError('Falta la capital del jugador (🏙0)'); return false; }
+    if (!owners.includes(0)) return { error: 'Falta la capital del jugador (🏙0)' };
     const remap = {}; owners.forEach((o, k) => remap[o] = k);
     const data = cells.filter(Boolean).map(c => {
       const u = c.u && UCODE[c.u.type] ? Object.assign({}, c.u, {
@@ -84,7 +88,22 @@
       for (let i = 0; i < code.length; i++) h = Math.imul(31, h) + code.charCodeAt(i) | 0;
       m.mapId = 'c' + Math.abs(h).toString(36);
     }
-    HF.startGame(HF.makeGame({ mode: 'community', seed, size: 'large', n: owners.length, R, biome: 'plains', fog: 'FULL', difficulty: 'normal', goal: { type: 'conquer' }, customCells: data, meta: m }, HF.loadTribe()));
+    return { game: HF.makeGame({ mode: 'community', seed, size: 'large', n: owners.length, R, biome: 'plains', fog: 'FULL', difficulty: 'normal', goal: { type: 'conquer' }, customCells: data, meta: m }, HF.loadTribe()) };
+  };
+  HF.playMap = (R, cells, seed, meta) => {
+    const r = HF.mapToGame(R, cells, seed, meta);
+    if (r.error) { HF.sfx('error'); HF.mapError(r.error); return false; }
+    HF.startGame(r.game);
+    return true;
+  };
+  // Editor como problema: convierte el mapa en posición con objetivo.
+  // Mismo flujo que marcar en partida: sugerencias del sistema, el
+  // jugador elige/ajusta y la IA mide antes de meterlo en el pool.
+  HF.mapToProblem = (R, cells, seed) => {
+    const r = HF.mapToGame(R, cells, seed);
+    if (r.error) { HF.sfx('error'); HF.mapError(r.error); return false; }
+    if (!HF.problems || !HF.problems.mark) { HF.toast('Problemas no disponibles'); return false; }
+    HF.problems.mark(r.game);
     return true;
   };
   HF.savedMaps = () => HF.store.get('maps', []);
@@ -141,7 +160,7 @@
     el.innerHTML = `<div class="screen" style="padding-bottom:0">${HF.header(HF.t('EDITOR_TITLE', 'Editor de mapas'))}
       <div class="tools" id="tools">${TOOLS.map((t, i) => `<button data-i="${i}" title="${t[3]}" class="${i === 0 ? 'sel' : ''}">${HF.edIcon(t)}</button>`).join('')}</div>
       <div class="boardwrap"><canvas id="cv"></canvas><div class="info" id="info">${HF.lang() === 'en' ? 'Tap or drag to paint' : 'Toca o arrastra para pintar'}</div></div>
-      <div class="drawer edbar" style="padding-bottom:calc(var(--sab) + 6px)"><button id="size">R${R}</button><button id="gen">${HF.t('EDITOR_RANDOM', '🎲 Aleatorio')}</button><button id="clr">${HF.t('EDITOR_CLEAR', '🧹 Vaciar')}</button><button id="exp">${HF.t('EDITOR_EXPORT', '📤 Exportar')}</button><button id="imp">${HF.t('EDITOR_IMPORT', '📥 Importar')}</button><button id="sav">${HF.t('EDITOR_SAVE', '💾 Guardar')}</button><button id="lst">${HF.t('EDITOR_LOAD', '📂 Abrir')}</button><button id="play" class="pri">${HF.t('EDITOR_PLAY', '▶ Probar')}</button><button id="pub">🌐 Publicar</button></div></div>`;
+      <div class="drawer edbar" style="padding-bottom:calc(var(--sab) + 6px)"><button id="size">R${R}</button><button id="gen">${HF.t('EDITOR_RANDOM', '🎲 Aleatorio')}</button><button id="clr">${HF.t('EDITOR_CLEAR', '🧹 Vaciar')}</button><button id="exp">${HF.t('EDITOR_EXPORT', '📤 Exportar')}</button><button id="imp">${HF.t('EDITOR_IMPORT', '📥 Importar')}</button><button id="sav">${HF.t('EDITOR_SAVE', '💾 Guardar')}</button><button id="lst">${HF.t('EDITOR_LOAD', '📂 Abrir')}</button><button id="play" class="pri">${HF.t('EDITOR_PLAY', '▶ Probar')}</button><button id="prob">♟️ Problema</button><button id="pub">🌐 Publicar</button></div></div>`;
     HF.wireBack(el, (arg && arg.from) || 'hub');
     const q = s => el.querySelector(s);
     const board = new HF.Board(q('#cv'), {});
@@ -243,6 +262,7 @@
     };
     q('#lst').onclick = () => HF.mapsModal((r, name) => { R = r.R; cells = r.cells; seed = r.seed; curName = name; q('#size').textContent = 'R' + R; fit(); });
     q('#play').onclick = () => HF.playMap(R, cells, seed);
+    q('#prob').onclick = () => HF.mapToProblem(R, cells, seed);
     q('#pub').onclick = () => {
       const err = HF.validateMap(R, cells);
       if (err) { HF.sfx('error'); return HF.mapError(err); }

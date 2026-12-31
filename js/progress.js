@@ -91,8 +91,21 @@
   };
   // Nombre de la crónica del día (estable por fecha) para el banner del Hub.
   const DAILY_NAMES = ['Asalto a la Brecha', 'La Última Calzada', 'Ceniza y Trigo', 'El Paso del Cuervo', 'Invierno de Hierro', 'La Corona Rota', 'Ríos de Sal', 'El Bastión del Alba'];
+  // Reto de crear: los días 1 y 16 de cada mes el reto diario no es
+  // jugar, es crear un problema (marcar una posición o convertir un mapa
+  // del editor) que pase el filtro IA. Cuenta como diario: racha y
+  // medalla según la dificultad medida del problema creado. Sin botón
+  // ni pantalla aparte: es un tipo más del pool.
+  HF.isCreateDay = input => {
+    const k = dailyKeyOf(input);
+    return k % 100 === 1 || k % 100 === 16;
+  };
   HF.dailyChallenge = input => {
     const k = dailyKeyOf(input), ordinal = dailyOrdinal(k);
+    if (HF.isCreateDay(k)) {
+      return { kind: 'create', key: k, spec: HF.dailySpec(k), problem: null,
+        name: 'Crea un problema' };
+    }
     // Pool: problemas base medidos por la IA + candidatos que el jugador
     // marcó en sus partidas y pasaron el filtro IA (locales, sin servidor;
     // con hf_problems aplicado el pool será el de la biblioteca).
@@ -122,6 +135,36 @@
     if (gl.kind === 'survive') return '🥇';
     const limit = Math.max(1, gl.limit || turnsUsed || 1);
     return turnsUsed <= Math.ceil(limit / 2) ? '🥇' : turnsUsed <= Math.ceil(limit * 0.8) ? '🥈' : '🥉';
+  };
+
+  // Registro del reto de crear: se llama cuando un problema marcado o
+  // convertido desde el editor pasa el filtro IA. Solo cuenta si hoy es
+  // día de crear; el primer problema en banda del día es el oficial y
+  // los siguientes son práctica (crear no penaliza intentos fallidos:
+  // el filtro ya descarta trivial/imposible sin contarlos).
+  // Medalla según dificultad medida: difícil 🥇, medio 🥈, fácil 🥉.
+  HF.recordProblemCreated = (problem, input) => {
+    const k = dailyKeyOf(input);
+    if (!HF.isCreateDay(k)) return null;
+    const rate = problem && problem.difficulty && problem.difficulty.solveRate;
+    if (!(rate > 0 && rate < 1)) return null;
+    const d = HF.dailyState();
+    if (d.date !== k) { d.date = k; d.attempts = 0; d.best = null; d.medal = null; }
+    d.attempts++;
+    const official = d.attempts === 1;
+    const medalCreate = rate < 0.34 ? '🥇' : rate < 0.66 ? '🥈' : '🥉';
+    if (official) {
+      d.best = Math.round(rate * 100);
+      d.medal = medalCreate;
+      const y = new Date(Date.UTC(Math.floor(k / 10000), Math.floor(k / 100) % 100 - 1, k % 100) - 86400000);
+      const yk = y.getUTCFullYear() * 10000 + (y.getUTCMonth() + 1) * 100 + y.getUTCDate();
+      d.streak = d.lastWin === yk ? d.streak + 1 : 1; d.lastWin = k;
+      d.history = [{ k, turn: d.best, medal: d.medal, kind: 'create',
+        problemId: problem.id || null, name: problem.title || 'Problema creado' }]
+        .concat(d.history).slice(0, 30);
+    }
+    HF.store.set('daily_challenge', d);
+    return { official, medal: official ? medalCreate : null, key: k };
   };
 
   // ---------- puntuación HexScore (competencia asíncrona) ----------

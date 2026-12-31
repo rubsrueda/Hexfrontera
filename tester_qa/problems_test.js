@@ -99,9 +99,9 @@ const rival = Object.assign({}, tribe, { name: 'Rojos', color: '#ef4444', crest:
   // --- Base medida: en banda, variada y reconstruible ---
   const HB = load(true);
   const base = HB.problems.base();
-  ok(base.length >= 10, 'base con ' + base.length + ' problemas');
+  ok(base.length >= 13, 'base con ' + base.length + ' problemas');
   const kinds = new Set(base.map(p => p.objective.kind));
-  ok(kinds.size >= 3, 'tipos variados: ' + [...kinds].join(','));
+  ok(kinds.size >= 4 && kinds.has('capital'), 'tipos variados con capital: ' + [...kinds].join(','));
   for (const p of base) {
     ok(!HB.problems.validate(p), p.id + ' válido');
     ok(p.difficulty.solveRate > 0 && p.difficulty.solveRate < 1,
