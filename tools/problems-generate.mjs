@@ -125,12 +125,14 @@ const rival = { ...tribe, name: 'Rojos', color: '#ef4444', crest: 'c05', human: 
 /* Fase de banca del solucionador fuerte: préstamo y venta por escasez
  * antes de mover. Sin esto el agente de cierre no usa la esencia del
  * juego y todo objetivo de conquista sale imposible. */
-function bankPhase(g, seat) {
+function bankPhase(g, seat, objective) {
   seat = seat || 0;
   const f = g.f[seat];
   const cap = g.cells.find(c => c && c.o === seat && c.cap && c.b === HF.B.CIUDAD);
   if (!cap) return;
-  if (!(f.loan && f.loan.turns > 0) && f.gold < 90) HF.loan(g, cap.i);
+  // En un problema de deuda no se pide otro préstamo (ver js/problems.js).
+  if (!(objective && objective.kind === 'debt') &&
+      !(f.loan && f.loan.turns > 0) && f.gold < 90) HF.loan(g, cap.i);
   for (const give of ['wood', 'food']) {
     const q = HF.bankQuote && HF.bankQuote(g, f, give);
     if (q && q.rate >= 2.5 && f[give] > 20) HF.bankTrade(g, cap.i, give, 'gold', Math.min(40, f[give] - 10));
@@ -140,14 +142,14 @@ function bankPhase(g, seat) {
 
 function hybrid(epsilon, rand, objective) {
   const agent = closingAgent(epsilon, rand, objective);
-  return (g, seat) => { bankPhase(g, seat); HF.runAgent(g, seat, agent, 180); };
+  return (g, seat) => { bankPhase(g, seat, objective); HF.runAgent(g, seat, agent, 180); };
 }
 function playRound(g, solver, rivalPlay) {
   if (g.over) return;
   g.cur = 0;
   if (solver === 'internal') HF.aiPlay(g, 0);
   else if (typeof solver === 'function') solver(g, 0);
-  else { bankPhase(g, 0); HF.runAgent(g, 0, solver, 180); }
+  else { bankPhase(g, 0, null); HF.runAgent(g, 0, solver, 180); }
   HF.checkEnd(g);
   if (!g.over) HF.endTurn(g, rivalPlay || HF.aiPlay);
 }

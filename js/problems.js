@@ -17,9 +17,11 @@
  * y, si la nube responde, también como enlace corto (?problema=XXXXX)
  * reutilizando la tabla/RPC de enlaces cortos. La biblioteca persistente
  * es hf_problems (supabase/hf_problems.sql), aún sin aplicar.
- * No hay botón ni pantalla de problemas: los base forman parte del pool
- * del reto diario (js/progress.js) y un problema compartido se abre por
- * su enlace o pegándolo en la pantalla del reto diario.
+ * No hay botón ni pantalla de problemas: los base y los candidatos
+ * marcados por el jugador forman parte del pool del reto diario
+ * (js/progress.js) y un problema compartido se abre por su enlace o
+ * pegándolo en la pantalla del reto diario. Crear: «Marcar como
+ * problema» en el menú de partida (sugerencias del sistema, filtro IA).
  * =========================================================================== */
 (function (G) {
   const HF = G.HF;
@@ -94,8 +96,8 @@
     return g;
   }
 
-  // Partida viva -> problema (creación por jugadores, siguiente paso; el
-  // formato ya lo sostiene). La posición es el estado actual exacto.
+  // Partida viva -> problema (lo usa «Marcar como problema»). La
+  // posición es el estado actual exacto.
   function fromGame(g, objective, opts) {
     opts = opts || {};
     const payload = HF.replayPayload(g);
@@ -226,9 +228,313 @@
     });
   }
 
+
+  /* =======================================================================
+   * Creación por jugadores: marcar una posición como problema.
+   * El sistema deduce y sugiere objetivos según el estado (deuda, ciudad
+   * o capital alcanzable, amenaza sobre la capital, ventaja para ganar)
+   * y el jugador elige entre las sugerencias o ajusta tipo y límite.
+   * Nunca se dice la solución: la sugerencia enuncia hechos del estado.
+   * Al guardar, la IA mide el problema jugándolo con el mismo conjunto
+   * de solucionadores que creó la base (IA interna débil + agente de
+   * cierre fuerte con ruido y fase de banca): trivial o imposible no
+   * entra al pool; en banda entra como candidato local al pool del
+   * reto diario y se comparte por enlace igual que los de base.
+   * Siguiente paso (diseño anotado, sin implementar): reto mensual de
+   * crear — el reto diario de un día al mes (o cada 15 días) no es
+   * jugar, es crear un mapa-problema; los mejores, filtrados por la IA
+   * y por votos de jugadores, entran al pool. Ver
+   * Actividades/actividades_pendientes/problemas.md.
+   * ===================================================================== */
+
+  function suggestObjectives(g) {
+    const out = [];
+    if (!g || !g.f || !g.f[0] || !g.f[0].alive) return out;
+    const me = g.f[0];
+    const clamp = (n, a, b) => Math.max(a, Math.min(b, Math.round(n)));
+    const ownCap = g.cells.find(c => c && c.cap && c.o === 0);
+    const myUnits = g.cells.filter(c => c && c.u && c.u.owner === 0);
+    const distTo = cell => myUnits.length
+      ? Math.min.apply(null, myUnits.map(u => HF.hexDist(u, cell))) : 99;
+    const terr0 = HF.territory(g, 0);
+    const terrEnemy = Math.max.apply(null, g.f.slice(1).map(f => HF.territory(g, f.id)).concat([0]));
+    const debt = HF.problemDebt ? HF.problemDebt(g, 0) : 0;
+    const loanTurns = me.loan ? me.loan.turns : 0;
+
+    if (debt > 0 && ownCap) {
+      out.push({ objective: { kind: 'debt', cell: ownCap.i, limit: clamp(loanTurns + 1, 2, 12), minGold: 50 },
+        reason: 'Tienes deuda activa: ' + debt + ' de oro por pagar' });
+    }
+    const rivalCaps = g.cells.filter(c => c && c.cap && c.o > 0)
+      .sort((a, b) => distTo(a) - distTo(b));
+    if (rivalCaps.length && distTo(rivalCaps[0]) <= 10 && myUnits.length >= 2) {
+      const d = distTo(rivalCaps[0]);
+      out.push({ objective: { kind: 'capital', cell: rivalCaps[0].i, limit: clamp(d + 5, 6, 15) },
+        reason: 'La capital rival está a ' + d + ' casillas de tu unidad más cercana' });
+    }
+    const rivalCities = g.cells.filter(c => c && c.o > 0 && !c.cap &&
+        (c.b === HF.B.CIUDAD || c.b === HF.B.PUEBLO))
+      .sort((a, b) => distTo(a) - distTo(b));
+    if (rivalCities.length && distTo(rivalCities[0]) <= 8 && myUnits.length >= 2) {
+      const d = distTo(rivalCities[0]);
+      out.push({ objective: { kind: 'city', cell: rivalCities[0].i, limit: clamp(d + 3, 4, 10) },
+        reason: 'Hay una ciudad rival a ' + d + ' casillas de tu unidad más cercana' });
+    }
+    const enemyNearCap = ownCap && g.cells.some(c => c && c.u && c.u.owner > 0 && HF.hexDist(c, ownCap) <= 3);
+    if (ownCap && (enemyNearCap || terr0 < terrEnemy)) {
+      out.push({ objective: { kind: 'survive', cell: ownCap.i, limit: 8, minTerritory: terr0 },
+        reason: enemyNearCap ? 'Hay unidades rivales a 3 casillas o menos de tu capital'
+          : 'El rival te supera en territorio (' + terrEnemy + ' contra ' + terr0 + ')' });
+    }
+    out.push({ objective: { kind: 'win', limit: terr0 > terrEnemy * 1.2 ? 15 : 25 },
+      reason: terr0 > terrEnemy ? 'Llevas ventaja de territorio (' + terr0 + ' contra ' + terrEnemy + ')'
+        : 'La partida entera, desde esta posición' });
+    if (ownCap && !out.some(s => s.objective.kind === 'survive')) {
+      out.push({ objective: { kind: 'survive', cell: ownCap.i, limit: 8, minTerritory: terr0 },
+        reason: 'Aguantar sin perder la capital ni territorio' });
+    }
+    return out;
+  }
+
+  /* Solucionadores de medición: los mismos que usa
+   * tools/problems-generate.mjs para crear la base. */
+  function solverRng(seed) {
+    let s = seed >>> 0 || 1;
+    return () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
+  }
+  function closingAgent(epsilon, rand, objective) {
+    return {
+      name: 'cierre-v2',
+      chooseAction(obs, legal) {
+        if (epsilon && rand() < epsilon) {
+          const opts = legal.filter(a => a.type !== 'endTurn');
+          if (opts.length) return opts[Math.floor(rand() * opts.length)];
+        }
+        const byI = {}; obs.cells.forEach(c => { byI[c.i] = c; });
+        const seat = obs.seat;
+        let enemyCap = null; const myCities = [], enemyUnits = [];
+        obs.cells.forEach(c => {
+          if (objective && objective.cell != null && c.i === objective.cell) enemyCap = c;
+          else if (!objective && c.capital && c.owner !== seat && c.owner >= 0) enemyCap = c;
+          if (c.owner === seat && (c.building === 'ciudad' || c.building === 'pueblo')) myCities.push(c);
+          if (c.unit && c.unit.owner !== seat) enemyUnits.push(c);
+        });
+        const dist = (a, b) => (!a || !b) ? 99 : (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2;
+        const threatened = city => enemyUnits.some(e => dist(e, city) <= 3);
+        let best = null, bestScore = -1e9;
+        for (const a of legal) {
+          let s = 0, to, from;
+          if (a.type === 'unit') {
+            to = byI[a.to]; from = byI[a.from]; if (!to) continue;
+            if (a.kind === 'atk') {
+              if (a.willFail) continue;
+              s = 1000;
+              if (to.capital) s += 5000;
+              else if (to.building === 'ciudad') s += 2500;
+              else if (to.building === 'pueblo' || to.building === 'bastion') s += 1200;
+              if (to.unit) s += 300 + to.unit.tier * 100;
+            } else if (a.kind === 'move') {
+              s = 100;
+              if (to.owner === -1) s += 60;
+              if (to.owner !== seat && to.owner >= 0) s += 150;
+              if (enemyCap) s += (30 - dist(to, enemyCap)) * 8;
+              if (myCities.some(c => c.i === to.i && threatened(c) && !c.unit)) s += 900;
+              if (from && from.building === 'ciudad' && threatened(from) && to.i !== from.i) s -= 800;
+            } else if (a.kind === 'fuse') {
+              s = enemyUnits.some(e => dist(e, to) <= 3) || (enemyCap && dist(to, enemyCap) <= 4) ? 950 : 250;
+            } else if (a.kind === 'chop') s = 40;
+            else s = 10;
+          } else if (a.type === 'recruit') {
+            to = byI[a.cell]; if (!to) continue;
+            s = 500;
+            if (obs.me.food < 40) s -= 350;
+            if (obs.me.food < 15) s -= 400;
+            if (a.unit === 'INF') s += 220;
+            else if (a.unit === 'ARC') s += 100;
+            else if (a.unit === 'CAB') s += 60;
+            else if (a.unit === 'SIE') s += obs.turn > 15 ? 90 : -100;
+            else s -= 200;
+            if (a.tier > 1) s -= 150 * (a.tier - 1);
+            if (enemyCap) s += (30 - dist(to, enemyCap)) * 4;
+            if (myCities.some(c => threatened(c) && dist(to, c) <= 2)) s += 250;
+          } else if (a.type === 'build') {
+            const towns = myCities.filter(c => c.building === 'pueblo').length;
+            s = a.buildingName === 'ciudad' ? 800 : a.buildingName === 'pueblo' ? (towns < 6 ? 780 : 550)
+              : a.buildingName === 'bastion' ? 350 : a.buildingName === 'campamento' ? 300 : 50;
+            if (objective && (objective.kind === 'capital' || objective.kind === 'city' || objective.kind === 'win')) s -= 350;
+          } else if (a.type === 'bank') s = obs.me.food < 30 && a.target === 'food' ? 450 : -100;
+          else if (a.type === 'capitalLoan') s = (obs.me.gold < 50 && obs.turn > 10) ? 200 : -100;
+          else if (a.type === 'treatyRespond') s = a.response === 'reject' ? 400 : -400;
+          else if (a.type === 'endTurn') s = 0;
+          else s = -100;
+          if (s > bestScore) { bestScore = s; best = a; }
+        }
+        return bestScore > 0 ? best : { type: 'endTurn' };
+      }
+    };
+  }
+  function bankPhase(g, seat, objective) {
+    seat = seat || 0;
+    const f = g.f[seat];
+    const cap = g.cells.find(c => c && c.o === seat && c.cap && c.b === HF.B.CIUDAD);
+    if (!cap) return;
+    // En un problema de deuda, pedir otro préstamo al salir del anterior
+    // sabotearía la medición: el solucionador no se reendeuda.
+    if (!(objective && objective.kind === 'debt') &&
+        !(f.loan && f.loan.turns > 0) && f.gold < 90) HF.loan(g, cap.i);
+    for (const give of ['wood', 'food']) {
+      const q = HF.bankQuote && HF.bankQuote(g, f, give);
+      if (q && q.rate >= 2.5 && f[give] > 20) HF.bankTrade(g, cap.i, give, 'gold', Math.min(40, f[give] - 10));
+    }
+    if (f.food < 45 && f.gold > 30) HF.bankTrade(g, cap.i, 'gold', 'food', Math.min(60, f.gold - 10));
+  }
+  function playSolverRound(g, solver) {
+    if (g.over) return;
+    g.cur = 0;
+    if (solver === 'internal') HF.aiPlay(g, 0);
+    else solver(g, 0);
+    HF.checkEnd(g);
+    if (!g.over) HF.endTurn(g, HF.aiPlay);
+  }
+  function measureTrial(problem, t) {
+    const g = makeGame(problem);
+    g.noReplay = true; // simulación: no graba aprendizaje ni repetición
+    g.rs = (g.rs + Math.imul(t + 1, 2654435761)) >>> 0; g._rng = null;
+    let solver = 'internal';
+    if (t % 5 !== 0) {
+      const agent = closingAgent([0, 0.08, 0.18, 0.3][t % 5 - 1], solverRng(t * 97 + 13), problem.objective);
+      solver = (gg, seat) => { bankPhase(gg, seat, problem.objective); HF.runAgent(gg, seat, agent, 180); };
+    }
+    const deadline = g.goal.startTurn + g.goal.limit;
+    let guard = 0;
+    while (!g.over && g.turn <= deadline && guard++ < 40) playSolverRound(g, solver);
+    const res = HF.problemResult(g);
+    return res && res.solved ? res.turnsUsed : null;
+  }
+  function measureResult(turns, trials) {
+    turns.sort((a, b) => a - b);
+    const rate = turns.length / trials;
+    return {
+      solveRate: rate, solved: turns.length, trials,
+      medianTurns: turns.length ? turns[Math.floor(turns.length / 2)] : null,
+      label: rate >= 0.66 ? 'fácil' : rate >= 0.34 ? 'medio' : 'difícil',
+      verdict: rate >= 1 ? 'trivial' : rate <= 0 ? 'imposible' : 'banda'
+    };
+  }
+  // Mide un problema jugándolo. Devuelve dificultad + veredicto del
+  // filtro IA: 'trivial' (siempre), 'imposible' (nunca) o 'banda'.
+  function measure(problem, trials) {
+    trials = trials || 10;
+    const turns = [];
+    for (let t = 0; t < trials; t++) {
+      const used = measureTrial(problem, t);
+      if (used != null) turns.push(used);
+    }
+    return measureResult(turns, trials);
+  }
+  async function measureAsync(problem, trials, onProgress) {
+    trials = trials || 10;
+    const turns = [];
+    for (let t = 0; t < trials; t++) {
+      const used = measureTrial(problem, t);
+      if (used != null) turns.push(used);
+      if (onProgress) onProgress(t + 1, trials);
+      await new Promise(r => setTimeout(r, 0)); // no congelar la pantalla
+    }
+    return measureResult(turns, trials);
+  }
+
+  /* Candidatos locales al pool del reto diario (sin servidor). Cuando
+   * hf_problems esté aplicado, estos mismos problemas se publican ahí
+   * y el pool pasa a ser el de la biblioteca, con votos de descarte. */
+  function candidates() {
+    if (!HF.store) return [];
+    const list = HF.store.get('problem_candidates', []);
+    if (!Array.isArray(list)) return [];
+    return list.filter(p => !validate(p) && p.difficulty &&
+      p.difficulty.solveRate > 0 && p.difficulty.solveRate < 1);
+  }
+  function saveCandidate(p) {
+    if (!HF.store) return false;
+    const list = candidates().filter(x => x.id !== p.id);
+    list.unshift(p);
+    return HF.store.set('problem_candidates', list.slice(0, 30));
+  }
+
+  // Modal de marcado desde la partida: sugerencias del sistema, el
+  // jugador elige tipo y ajusta límite y título; al confirmar, la IA
+  // mide y dice el veredicto antes de meterlo en el pool.
+  function mark(g) {
+    if (!g || g.over) return HF.toast('La partida ya terminó');
+    if (g.online) return HF.toast('En partida en línea no se puede marcar un problema');
+    const suggestions = suggestObjectives(g);
+    if (!suggestions.length) return HF.toast('Esta posición no da para un problema');
+    const rows = suggestions.map((s, i) =>
+      `<label style="display:block;padding:8px;border:1px solid var(--line,#334);border-radius:8px;margin-top:6px;cursor:pointer">
+        <input type="radio" name="probObj" value="${i}"${i === 0 ? ' checked' : ''}>
+        <b>${HF.esc(objectiveText(s.objective))}</b>
+        <div class="dim small">${HF.esc(s.reason)}</div></label>`).join('');
+    HF.modal(`<h3>♟️ Marcar como problema</h3>
+      <div class="dim small">Guarda esta posición con un objetivo. Quien lo abra juega la misma situación contra la IA; el objetivo se enuncia, la solución no se dice. Al guardar, la IA lo mide jugándolo: si es trivial o imposible no entra en el reto diario, pero podrás compartirlo por enlace.</div>
+      ${rows}
+      <div class="row" style="margin-top:10px;gap:6px;align-items:center">
+        <label class="small">Límite (turnos)</label>
+        <input id="probLimit" type="number" min="1" max="30" value="${suggestions[0].objective.limit}" style="width:72px">
+      </div>
+      <label class="small" style="display:block;margin-top:8px">Título</label>
+      <input id="probTitle" maxlength="48" placeholder="Nombre del problema" style="width:100%">
+      <div class="row" style="margin-top:10px"><button id="probOk" class="pri grow">Guardar y medir</button><button id="probCancel">Cancelar</button></div>`, m => {
+      const limitInput = m.querySelector('#probLimit');
+      m.querySelectorAll('input[name=probObj]').forEach(r => {
+        r.onchange = () => { limitInput.value = suggestions[+r.value].objective.limit; };
+      });
+      m.querySelector('#probCancel').onclick = HF.closeModal;
+      m.querySelector('#probOk').onclick = async () => {
+        const chosen = suggestions[+(m.querySelector('input[name=probObj]:checked') || {}).value || 0];
+        const objective = Object.assign({}, chosen.objective,
+          { limit: Math.max(1, Math.min(30, +limitInput.value || chosen.objective.limit)) });
+        const title = (m.querySelector('#probTitle').value || '').trim() || 'Problema de ' + (g.f[0].name || 'la partida');
+        let problem;
+        try {
+          problem = fromGame(g, objective, { title, author: 'humano' });
+        } catch (e) { return HF.toast(e.message || 'No se pudo guardar la posición', 3200); }
+        HF.modal(`<h3>♟️ ${HF.esc(title)}</h3>
+          <div class="dim small">${HF.esc(objectiveText(problem))}</div>
+          <p id="probMeasuring">La IA lo está midiendo jugándolo…</p>`, () => {});
+        let mres;
+        try {
+          mres = await measureAsync(problem, 10, (done, total) => {
+            const el = document.querySelector('#probMeasuring');
+            if (el) el.textContent = 'La IA lo está midiendo jugándolo… ' + done + '/' + total;
+          });
+        } catch (e) { return HF.toast('No se pudo medir: ' + (e.message || e), 3600); }
+        problem.difficulty = { label: mres.label, solveRate: mres.solveRate, trials: mres.trials, medianTurns: mres.medianTurns };
+        const inBand = mres.verdict === 'banda';
+        const saved = inBand && saveCandidate(problem);
+        const verdict = mres.verdict === 'trivial'
+          ? 'La IA lo resuelve siempre (' + mres.solved + '/' + mres.trials + '): es trivial y no entra en el reto diario. Prueba un límite menor u otro objetivo.'
+          : mres.verdict === 'imposible'
+            ? 'La IA no lo resuelve nunca (' + mres.solved + '/' + mres.trials + '): parece imposible y no entra en el reto diario. Prueba un límite mayor u otro objetivo.'
+            : 'Está en banda: la IA lo resuelve el ' + Math.round(mres.solveRate * 100) + '% de las veces (' + mres.label +
+              (mres.medianTurns ? ', mediana ' + mres.medianTurns + ' turnos' : '') + ').' +
+              (saved ? ' Entra como candidato al pool de tu reto diario.' : ' No se pudo guardar localmente; compártelo por enlace.');
+        HF.modal(`<h3>♟️ ${HF.esc(title)}</h3>
+          <div class="dim small">${HF.esc(objectiveText(problem))} · ${HF.esc(difficultyText(problem))}</div>
+          <p>${HF.esc(verdict)}</p>
+          <div class="dim small">Puedes compartirlo por enlace igualmente: quien lo abra juega la misma posición.</div>
+          <div class="row" style="margin-top:10px"><button id="probShare" class="pri grow">Compartir</button><button id="probPlay" class="grow">Jugarlo</button><button id="probClose">Cerrar</button></div>`, mm => {
+          mm.querySelector('#probShare').onclick = () => share(problem);
+          mm.querySelector('#probPlay').onclick = () => { HF.closeModal(); play(problem); };
+          mm.querySelector('#probClose').onclick = HF.closeModal;
+        });
+      };
+    });
+  }
+
   HF.problems = {
     validate, objectiveText, difficultyText, makeGame, fromGame,
     encode, decode, play, openCode, share, shareUrls,
+    suggestObjectives, measure, measureAsync, candidates, saveCandidate, mark,
     base: () => HF.problemBase || [],
     current: () => current
   };

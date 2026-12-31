@@ -92,7 +92,12 @@
   // Nombre de la crónica del día (estable por fecha) para el banner del Hub.
   const DAILY_NAMES = ['Asalto a la Brecha', 'La Última Calzada', 'Ceniza y Trigo', 'El Paso del Cuervo', 'Invierno de Hierro', 'La Corona Rota', 'Ríos de Sal', 'El Bastión del Alba'];
   HF.dailyChallenge = input => {
-    const k = dailyKeyOf(input), ordinal = dailyOrdinal(k), base = HF.problemBase || [];
+    const k = dailyKeyOf(input), ordinal = dailyOrdinal(k);
+    // Pool: problemas base medidos por la IA + candidatos que el jugador
+    // marcó en sus partidas y pasaron el filtro IA (locales, sin servidor;
+    // con hf_problems aplicado el pool será el de la biblioteca).
+    const base = (HF.problemBase || []).concat(
+      HF.problems && HF.problems.candidates ? HF.problems.candidates() : []);
     const classic = { kind: 'conquer', key: k, spec: HF.dailySpec(k), problem: null,
       name: DAILY_NAMES[HF.rng(k).int(DAILY_NAMES.length)] };
     if (!base.length || !HF.problems || ordinal % 3 === 1) return classic;
