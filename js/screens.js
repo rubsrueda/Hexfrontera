@@ -178,19 +178,23 @@
     if (settings.showIntroCrawl === false) { HF.go('hub'); return; }
     HF.store.set('session_first_contact', true);
 
-    // Primera partida ganable (acuario, simulado 31-12-2026, 1.240 partidas):
-    // R8 + mapa semiexplorado + inflación reducida solo aquí + objetivo de
-    // territorio. Con la configuración anterior (R9, niebla total, inflación
-    // plena, conquista) el novato ganaba 0% y el 98% se congelaba sin fin.
+    // Primera partida ganable (acuario): R7 + mapa semiexplorado +
+    // inflación reducida y +40 de cada recurso solo aquí, y se gana
+    // conquistando al enemigo (corrección de Ruben 31-12-2026: nada de
+    // objetivo de territorio). Simulado con novato razonable (agente de
+    // cierre con ruido y banca): 6/8 victorias, mediana 28 turnos; la
+    // semilla de esta partida gana por dominación total con tres niveles
+    // de ruido (turnos 16/44/48). Balance general intacto.
     const spec = {
-      mode: 'skirmish', size: 'small', seed: 818512020, R: 8, biome: 'plains',
+      mode: 'skirmish', size: 'small', seed: 818512020, R: 7, biome: 'plains',
       factions: 2, fog: 'EXPLORED', difficulty: 'easy',
-      goal: { type: 'territory', n: 40 },
+      goal: { type: 'conquer' },
       _tutorial: true
     };
     try {
       const game = HF.makeGame(spec, HF.loadTribe());
-      for (const f of game.f) { f.inflCap = 0.25; f.inflScale = 0.5; }
+      for (const f of game.f) { f.inflCap = 0.15; f.inflScale = 0.35; }
+      game.f[0].gold += 40; game.f[0].food += 40; game.f[0].wood += 40;
       HF.startGame(game);
     } catch (e) {
       console.error('no se pudo iniciar:', e);

@@ -19,8 +19,10 @@ const I=HF.actualizarI_t(first);
 ok(I<=0.25,'actualizarI_t respeta el tope 0.25 ('+I+')');
 // Configuración de primer contacto en screens.js
 const screens=fs.readFileSync(path.join(__dirname,'..','js','screens.js'),'utf8');
-ok(/R: 8/.test(screens)&&/fog: 'EXPLORED'/.test(screens),'primer contacto R8 + semiexplorado');
-ok(/goal: \{ type: 'territory', n: 40 \}/.test(screens),'objetivo territorio 40');
-ok(/f\.inflCap = 0\.25; f\.inflScale = 0\.5/.test(screens),'inflación reducida aplicada a ambas facciones');
+ok(/R: 7/.test(screens)&&/fog: 'EXPLORED'/.test(screens),'primer contacto R7 + semiexplorado');
+ok(/goal: \{ type: 'conquer' \}/.test(screens),'se gana conquistando al enemigo');
+ok(!/type: 'territory', n: 40/.test(screens),'sin objetivo de territorio en primera partida');
+ok(/f\.inflCap = 0\.15; f\.inflScale = 0\.35/.test(screens),'inflación reducida aplicada a ambas facciones');
+ok(/game\.f\[0\]\.gold \+= 40/.test(screens),'ventaja inicial solo en primera partida');
 if(fail){console.error(fail+' fallos');process.exit(1);}
 console.log('first_game_test OK');
