@@ -482,7 +482,7 @@
           </div>
           <div style="display:flex;align-items:stretch;gap:8px;margin-top:6px">
             <label class="small" style="display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0">Cantidad que entrego:
-              <input id="bankQty" type="number" min="1" step="1" value="50" inputmode="numeric" style="width:90px;flex:0 1 90px;min-width:64px">
+              <input id="bankQty" type="number" min="1" step="1" value="1" inputmode="numeric" style="width:90px;flex:0 1 90px;min-width:64px">
             </label>
             <button id="bankOk" class="pri" style="flex:0 0 auto;min-width:104px;padding:10px 14px;font-weight:700" disabled>Cambiar</button>
           </div>

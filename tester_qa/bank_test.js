@@ -82,5 +82,11 @@ g.replayLog = []; g.noReplay = true;
 r = HF.bankExchange(g, 0, 'wood', 10);
 ok(r.ok && g.replayLog.length === 0, 'en modo repetición no vuelve a registrar la acción');
 
+
+console.log('\n[modal]');
+const gameSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'game.js'), 'utf8');
+ok(/id="bankQty"[^>]*value="1"/.test(gameSrc), 'cantidad predefinida de la banca = 1');
+ok(!/id="bankQty"[^>]*value="50"/.test(gameSrc), 'sin predefinido 50 en la banca');
+
 console.log('\n' + (fail ? 'CON FALLOS (' + fail + ')' : 'TODO OK'));
 process.exit(fail ? 1 : 0);
