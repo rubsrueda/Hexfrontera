@@ -16,7 +16,9 @@
  * Sin servidor: el problema viaja comprimido en el enlace (#problema=…)
  * y, si la nube responde, también como enlace corto (?problema=XXXXX)
  * reutilizando la tabla/RPC de enlaces cortos. La biblioteca persistente
- * es hf_problems (supabase/hf_problems.sql), aún sin aplicar.
+ * es hf_problems (supabase/hf_problems.sql) con publicación y votos por
+ * RPC (supabase/hf_problems_rpc_publicar_votos.sql); si la RPC aún no
+ * existe, todo degrada a local/enlace sin romper el reto diario.
  * No hay botón ni pantalla de problemas: los base y los candidatos
  * marcados por el jugador forman parte del pool del reto diario
  * (js/progress.js) y un problema compartido se abre por su enlace o
@@ -461,6 +463,82 @@
     return HF.store.set('problem_candidates', list.slice(0, 30));
   }
 
+  /* Biblioteca publicada (hf_problems): se lee al arrancar, se decodifica
+   * y se cachea en local para que el pool del reto diario sea síncrono.
+   * Si la biblioteca no responde se conserva la caché; si responde, manda
+   * ella (un problema descartado por votos sale del pool). Los votados
+   * por este jugador no vuelven a salirle. */
+  function discardedLocal() {
+    if (!HF.store) return [];
+    const list = HF.store.get('problem_discarded_local', []);
+    return Array.isArray(list) ? list : [];
+  }
+  function library() {
+    if (!HF.store) return [];
+    const list = HF.store.get('problem_library', []);
+    if (!Array.isArray(list)) return [];
+    const down = discardedLocal();
+    return list.filter(p => !validate(p) && p.difficulty &&
+      p.difficulty.solveRate > 0 && p.difficulty.solveRate < 1 &&
+      down.indexOf(p.id) < 0);
+  }
+  async function refreshLibrary() {
+    if (!HF.cloud || !HF.cloud.getPublishedProblems) return { ok: false, count: library().length };
+    let rows = null;
+    try { rows = await HF.cloud.getPublishedProblems(50); } catch (e) { rows = null; }
+    if (!Array.isArray(rows)) return { ok: false, count: library().length };
+    const out = [];
+    for (const row of rows) {
+      try {
+        const p = await decode(row.payload);
+        // La fila manda en título/objetivo/dificultad: es lo validado.
+        p.id = row.id; p.title = row.title || p.title;
+        p.author = row.author_kind || p.author;
+        p.objective = row.objective || p.objective;
+        p.difficulty = row.difficulty || p.difficulty;
+        p.remote = true; p.votesDown = row.votes_down || 0;
+        if (!validate(p) && p.difficulty &&
+            p.difficulty.solveRate > 0 && p.difficulty.solveRate < 1) out.push(p);
+      } catch (e) { /* fila corrupta: fuera, no rompe el pool */ }
+    }
+    out.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    if (HF.store) HF.store.set('problem_library', out.slice(0, 50));
+    return { ok: true, count: out.length };
+  }
+  // Pool completo del reto diario: base IA + biblioteca publicada +
+  // candidatos locales, sin duplicar ids (la biblioteca manda sobre el
+  // candidato local del mismo problema ya publicado).
+  function pool() {
+    const seen = new Set(), out = [];
+    for (const p of (HF.problemBase || []).concat(library(), candidates())) {
+      if (!p || seen.has(p.id)) continue;
+      seen.add(p.id); out.push(p);
+    }
+    return out;
+  }
+  // Voto de descarte desde el reto diario. Con RPC: voto en servidor y
+  // fuera de la caché local. Sin RPC (aún sin aplicar): descarte local
+  // para que no le vuelva a salir a este jugador, dicho tal cual.
+  async function voteDown(p) {
+    const id = p && p.id;
+    if (!id) return { ok: false, msg: 'Problema no válido' };
+    let r = null;
+    if (HF.cloud && HF.cloud.voteProblemDown) {
+      try { r = await HF.cloud.voteProblemDown(id); } catch (e) { r = null; }
+    }
+    const down = discardedLocal();
+    if (down.indexOf(id) < 0) down.push(id);
+    if (HF.store) {
+      HF.store.set('problem_discarded_local', down.slice(-200));
+      const list = HF.store.get('problem_library', []);
+      if (Array.isArray(list)) HF.store.set('problem_library', list.filter(x => x.id !== id));
+    }
+    if (r && r.ok) return { ok: true, votesDown: r.votes_down, status: r.status };
+    if (r && r.already) return { ok: true, already: true };
+    return { ok: false, local: true, missing: !!(r && r.missing),
+      msg: (r && r.msg) || 'Voto no registrado en el servidor; descartado en este dispositivo' };
+  }
+
   /* Publicación en la biblioteca hf_problems, preparada sin romper si
    * la tabla aún no existe o no admite escritura desde el cliente:
    * se intenta vía nube y, si no sale, el problema queda en cola local
@@ -492,6 +570,18 @@
       HF.store.set('problem_publish_queue', queue.slice(0, 30));
     }
     return { ok: false, queued: true };
+  }
+
+  // Reintenta la cola de publicación (p. ej. al arrancar, cuando la
+  // RPC ya exista). Lo que siga sin salir queda en cola, sin ruido.
+  async function flushPublishQueue() {
+    const queue = publishQueue();
+    let done = 0;
+    for (const p of queue) {
+      const r = await publish(p);
+      if (r && r.ok) done++;
+    }
+    return { ok: true, published: done, pending: publishQueue().length };
   }
 
   // Modal de marcado desde la partida: sugerencias del sistema, el
@@ -574,7 +664,7 @@
     validate, objectiveText, difficultyText, makeGame, fromGame,
     encode, decode, play, openCode, share, shareUrls,
     suggestObjectives, measure, measureAsync, candidates, saveCandidate, mark,
-    publish, publishQueue,
+    publish, publishQueue, flushPublishQueue, library, refreshLibrary, pool, voteDown,
     base: () => HF.problemBase || [],
     current: () => current
   };

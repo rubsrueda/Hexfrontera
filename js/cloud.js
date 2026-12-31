@@ -517,43 +517,56 @@
   }
 
   // ---------- biblioteca de problemas (hf_problems) ----------
-  // Publicación preparada: primero la RPC fn_hf_publish_problem (cuando
-  // exista, con fn_hf_auth y rate limit como el resto); si falta, se
-  // intenta el insert directo. Si la tabla aún no existe (SQL sin
-  // aplicar) o RLS lo deniega, devuelve ok:false sin romper y el
-  // llamador conserva el problema en su cola local.
+  // Publicación solo vía RPC fn_hf_publish_problem (validación y rate
+  // limit en servidor, supabase/hf_problems_rpc_publicar_votos.sql):
+  // el insert directo lo deniega RLS, así que ni se intenta. Si la RPC
+  // aún no existe devuelve missing y el llamador conserva el problema
+  // en su cola local.
   async function publishProblem(problem, code) {
     if (!problem || !code) return { ok: false, msg: 'Problema incompleto' };
+    await ensureRegistered().catch(() => { });
     const r = await rpcCheck('fn_hf_publish_problem', {
       p_player: playerId(), p_secret: secretKey(),
       p_id: String(problem.id || ''), p_title: String(problem.title || 'Problema'),
-      p_author_kind: problem.author === 'ia' ? 'ia' : 'humano',
+      p_author_kind: 'humano',
       p_objective: problem.objective || {}, p_payload: String(code),
       p_difficulty: problem.difficulty || null
     });
-    if (r.ok) return { ok: true, rpc: true };
-    if (!r.missing) return { ok: false, offline: !!r.offline, status: r.status, msg: r.msg };
-    const ins = await request('/hf_problems?on_conflict=id', {
-      method: 'POST',
-      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: {
-        id: String(problem.id || ''), title: String(problem.title || 'Problema'),
-        author_kind: problem.author === 'ia' ? 'ia' : 'humano',
-        author_id: playerId(), objective: problem.objective || {},
-        payload: String(code), difficulty: problem.difficulty || null,
-        status: 'published'
-      },
-      timeout: 9000
-    });
-    return { ok: !!ins.ok, status: ins.status || 0, offline: !!ins.offline };
+    if (r.ok) return { ok: true, rpc: true, id: r.id || problem.id };
+    return { ok: false, missing: !!r.missing, offline: !!r.offline,
+      status: r.status, msg: r.msg || 'No se pudo publicar' };
   }
 
   // Problemas publicados de la biblioteca (lectura pública con RLS).
-  // Si la tabla no existe, devuelve [] y el pool sigue con base/local.
+  // null = la biblioteca no respondió (sin tabla, sin red): el pool
+  // degrada a base + candidatos locales y conserva su caché.
   async function getPublishedProblems(limit) {
-    const r = await request('/hf_problems?status=eq.published&select=id,title,author_kind,objective,payload,difficulty,votes_down,plays,solves&order=created_at.desc&limit=' +
+    const r = await request('/hf_problems?status=eq.published&select=id,title,author_kind,author_id,objective,payload,difficulty,votes_down,plays,solves,created_at&order=created_at.asc&limit=' +
       Math.max(1, Math.min(200, limit || 50)), { timeout: 6000 });
-    return r.ok && Array.isArray(r.data) ? r.data : [];
+    return r.ok && Array.isArray(r.data) ? r.data : null;
+  }
+
+  // Voto de descarte: un voto por jugador y problema lo garantiza el
+  // servidor (PK en hf_problem_votes). Si la RPC aún no existe devuelve
+  // missing y el cliente solo lo descarta en local.
+  async function voteProblemDown(problemId) {
+    const id = String(problemId || '');
+    if (!id) return { ok: false, msg: 'Problema no válido' };
+    const voted = get('voted_problems_down', []);
+    if (voted.indexOf(id) >= 0) return { ok: false, already: true, msg: 'Ya votaste este problema' };
+    await ensureRegistered().catch(() => { });
+    const r = await rpcCheck('fn_hf_vote_problem_down', {
+      p_problem_id: id, p_player: playerId(), p_secret: secretKey()
+    });
+    if (r.ok) {
+      voted.push(id); set('voted_problems_down', voted.slice(-200));
+      return { ok: true, votes_down: r.votes_down, status: r.status };
+    }
+    if (r.msg && /ya votaste/i.test(r.msg)) {
+      voted.push(id); set('voted_problems_down', voted.slice(-200));
+      return { ok: false, already: true, msg: r.msg };
+    }
+    return { ok: false, missing: !!r.missing, offline: !!r.offline, msg: r.msg || 'No se pudo votar' };
   }
 
   // ---------- enlaces cortos de mapas del editor (?m=X9K2A) ----------
@@ -778,7 +791,7 @@
 
   HF.cloud = {
     request, ping, initIdentity, ensureRegistered, insertLearnRows,
-    publishProblem, getPublishedProblems,
+    publishProblem, getPublishedProblems, voteProblemDown,
     playerId, secretKey, isPremium, recoveryEmail, verifyLicense,
     profileData, saveProfileCloud, saveProfileSoon, refreshProfile, linkDevice, restoreFromRow, setRecoveryEmail, recoverByEmail,
     generateSecretKey, setSecretKey,

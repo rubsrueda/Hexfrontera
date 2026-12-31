@@ -29,7 +29,14 @@
     }
     HF.go('hub');
     dropBootSplash();
-    G.setTimeout(() => { try { HF.cloud.initIdentity(); HF.cloud.flushQueue(); } catch (e) { } }, 0);
+    G.setTimeout(() => { try {
+      HF.cloud.initIdentity(); HF.cloud.flushQueue();
+      // Biblioteca de problemas: refrescar pool y reintentar publicación.
+      if (HF.problems) {
+        HF.problems.refreshLibrary().catch(() => { });
+        HF.problems.flushPublishQueue().catch(() => { });
+      }
+    } catch (e) { } }, 0);
     G.addEventListener('online', () => { try { HF.cloud.flushQueue(); } catch (e) { } });
     // GAME_ENTRY: una sola vez por sesión y solo si el Hub sigue delante.
     // Si el jugador entró por un enlace directo a partida/replay, no se pregunta.

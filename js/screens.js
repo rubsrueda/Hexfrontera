@@ -1133,7 +1133,8 @@
       <div class="dim small">${isCreate ? 'El primer problema en banda del día es el oficial; los siguientes son práctica.' : 'El primer intento del día es el oficial; los siguientes son práctica.'}<br>${medals}</div><br>
       <button class="pri big" id="go" style="width:100%">${isCreate ? 'Jugar y marcar una posición' : today && d.attempts ? 'Jugar (práctica)' : 'Jugar'}</button>
       ${isCreate ? '<button id="createEditor" style="width:100%;margin-top:6px">♟️ Crear desde el editor de mapas</button>' : ''}
-      ${isProblem ? '<button id="shareDailyProblem" style="width:100%;margin-top:6px">♟️ Compartir el problema de hoy</button>' : ''}</div>
+      ${isProblem ? '<button id="shareDailyProblem" style="width:100%;margin-top:6px">♟️ Compartir el problema de hoy</button>' : ''}
+      ${isProblem && ch.problem.remote ? '<button id="voteDownDailyProblem" style="width:100%;margin-top:6px">👎 Este problema no sirve</button>' : ''}</div>
       <div class="card"><b>Abrir un problema compartido</b>
         <div class="dim small">Pega el enlace o el código de un problema y juega la misma posición. No cuenta como reto diario.</div>
         <textarea id="probCode" placeholder="Pega el enlace o el código" style="min-height:52px;margin-top:6px"></textarea>
@@ -1151,6 +1152,15 @@
     if (createEditorBtn) createEditorBtn.onclick = () => HF.go('editor');
     const shareBtn = el.querySelector('#shareDailyProblem');
     if (shareBtn) shareBtn.onclick = () => HF.problems.share(ch.problem);
+    const voteBtn = el.querySelector('#voteDownDailyProblem');
+    if (voteBtn) voteBtn.onclick = async () => {
+      voteBtn.disabled = true;
+      const r = await HF.problems.voteDown(ch.problem);
+      voteBtn.textContent = r.ok ? '👎 Voto registrado' : '👎 Descartado en este dispositivo';
+      HF.toast(r.ok
+        ? (r.status === 'discarded' ? 'Problema descartado por votos: sale del pool' : 'Voto de descarte registrado')
+        : r.msg, 3200);
+    };
     el.querySelector('#probOpen').onclick = async () => {
       const code = el.querySelector('#probCode').value.trim();
       if (!code) return HF.toast('Pega un enlace o código');

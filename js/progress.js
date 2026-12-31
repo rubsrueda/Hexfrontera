@@ -106,11 +106,11 @@
       return { kind: 'create', key: k, spec: HF.dailySpec(k), problem: null,
         name: 'Crea un problema' };
     }
-    // Pool: problemas base medidos por la IA + candidatos que el jugador
-    // marcó en sus partidas y pasaron el filtro IA (locales, sin servidor;
-    // con hf_problems aplicado el pool será el de la biblioteca).
-    const base = (HF.problemBase || []).concat(
-      HF.problems && HF.problems.candidates ? HF.problems.candidates() : []);
+    // Pool: base IA + biblioteca publicada en hf_problems (cacheada al
+    // arrancar) + candidatos locales que pasaron el filtro IA. Si la
+    // biblioteca no responde, el pool degrada a base + locales.
+    const base = HF.problems && HF.problems.pool ? HF.problems.pool()
+      : (HF.problemBase || []);
     const classic = { kind: 'conquer', key: k, spec: HF.dailySpec(k), problem: null,
       name: DAILY_NAMES[HF.rng(k).int(DAILY_NAMES.length)] };
     if (!base.length || !HF.problems || ordinal % 3 === 1) return classic;
