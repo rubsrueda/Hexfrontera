@@ -236,6 +236,7 @@
         interestRate: isNum(ln.interestRate) ? ln.interestRate : 0.1,
         remainingTurns: isNum(ln.remainingTurns) ? ln.remainingTurns : 10,
         totalOwed: isNum(ln.totalOwed) ? ln.totalOwed : 0,
+        principalTransferred: ln.principalTransferred === true,
         collateral: isObj(ln.collateral) ? ln.collateral : null,
         lender: toId(ln.lender),
         borrower: toId(ln.borrower)
@@ -565,6 +566,7 @@
           interestRate: rate,
           remainingTurns: turns,
           totalOwed: Math.round(amount * (1 + rate * turns)),
+          principalTransferred: false,
           collateral: isObj(opts.collateral) ? opts.collateral : null,
           lender: isNum(opts.lender) ? toId(opts.lender) : tid,
           borrower: isNum(opts.borrower) ? toId(opts.borrower) : pid
@@ -695,12 +697,20 @@
           return STATUS.REJECTED;
         }
       }
+      // Préstamo vía tratado: aceptar mueve el principal del prestamista
+      // al prestatario en el acto (como ya hacía el mercado en
+      // _createLoan). Antes solo se registraba la deuda y se cobraban
+      // cuotas por un oro nunca entregado. Si el prestamista ya no puede
+      // pagar, el tratado se rechaza sin tocar tesorerías ni confianza.
+      if (t.type === TT.LOAN && !HF.Diplomacy._activateLoan(g, t, { transferPrincipal: true })) {
+        HF.Diplomacy._reject(g, t, responderId, 'El prestamista no tiene oro suficiente para entregar el principal');
+        return STATUS.REJECTED;
+      }
       t.status = STATUS.ACTIVE;
       t.acceptedTurn = g.turn;
       t.expiryTurn = g.turn + (isNum(t.duration) ? t.duration : 10) - 1;
       t.negotiationLog.push({ turn: g.turn, proposer: responderId, terms: {}, accepted: true });
       if (t.type === TT.NAP && t.napTerms.borderLock) ensureCells(g);
-      if (t.type === TT.LOAN) HF.Diplomacy._activateLoan(g, t);
       const [a, b] = t.factions;
       HF.Diplomacy.adjustTrust(g, a, b, 5);
       HF.Diplomacy.adjustTrust(g, b, a, 5);
@@ -1308,6 +1318,7 @@
           interestRate: rate,
           remainingTurns: turns,
           totalOwed: Math.round(amount * (1 + rate * turns)),
+          principalTransferred: true,
           collateral: null,
           lender: lenderId,
           borrower: borrowerId
@@ -1329,12 +1340,41 @@
       return t;
     },
 
-    _activateLoan: function (g, t) {
-      const ln = t.loanTerms;
+    // Registra el préstamo en ambas economías. Con transferPrincipal
+    // (aceptación de un tratado) entrega además el principal una sola
+    // vez: principalTransferred viaja en el guardado y hace la operación
+    // idempotente ante reaceptaciones, deserialización (que reengancha
+    // sin transferir) y repetición [14,'propose'/'respond'], que reaplica
+    // la misma aceptación y mueve el mismo oro. El mercado transfiere en
+    // _createLoan y marca la bandera antes de llamar aquí.
+    _activateLoan: function (g, t, opts) {
+      const ln = t && t.loanTerms;
+      if (!ln) return false;
       const lender = faction(g, ln.lender), borrower = faction(g, ln.borrower);
-      if (!lender || !borrower) return;
+      if (!lender || !borrower || lender.id === borrower.id) return false;
+      if (t.factions.indexOf(lender.id) < 0 || t.factions.indexOf(borrower.id) < 0) return false;
+      if (opts && opts.transferPrincipal && !ln.principalTransferred) {
+        // Sanea términos que una contraoferta pudo dejar incoherentes:
+        // la deuda es principal + interés simple por turno, como en el
+        // mercado y en el empréstito de capital (principal ahora, cuotas
+        // después hasta devolverlo con su coste).
+        const cfg = (g.diplomacyConfig && g.diplomacyConfig.loans) || {};
+        ln.principal = Math.max(10, Math.round(Number(ln.principal) || 0));
+        ln.interestRate = Math.max(0, Math.min(
+          isNum(cfg.maxInterestRate) ? cfg.maxInterestRate : 0.5,
+          Number(ln.interestRate) || 0));
+        ln.remainingTurns = Math.max(3, Math.min(30, Math.round(Number(ln.remainingTurns) || 10)));
+        ln.totalOwed = Math.round(ln.principal * (1 + ln.interestRate * ln.remainingTurns));
+        if (!HF.Diplomacy._takeGold(g, lender, ln.principal)) return false;
+        HF.Diplomacy._addGold(g, borrower, ln.principal);
+        ln.principalTransferred = true;
+        if (typeof HF.toast === 'function' && !g.noReplay && (lender.human || borrower.human)) {
+          HF.toast('💰 Préstamo de ' + ln.principal + ' oro: ' + lender.name + ' → ' + borrower.name, 2800);
+        }
+      }
       if (lender.economy.loansGiven.indexOf(t.id) < 0) lender.economy.loansGiven.push(t.id);
       if (borrower.economy.activeLoans.indexOf(t.id) < 0) borrower.economy.activeLoans.push(t.id);
+      return true;
     },
 
     // Coste por turno de los préstamos vigentes (solo lectura: sirve al HUD).

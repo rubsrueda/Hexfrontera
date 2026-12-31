@@ -366,6 +366,63 @@ if (loan) {
   ok(owed > 0 && loan.loanTerms.totalOwed < owed, 'la deuda baja con el pago');
 }
 
+// 8b. Préstamo vía tratado: el principal se entrega al aceptar.
+// Regresión 30-12-2026: _accept solo registraba la deuda (_activateLoan
+// sin transferencia) y luego se cobraban cuotas por un oro nunca
+// entregado; el mercado (_createLoan) sí transfería. Ahora ambos mueven
+// el principal una sola vez y las cuotas devuelven principal + interés.
+console.log('--- 8b. Préstamo vía tratado ---');
+{
+  const gt = newGame(777);
+  gt.f[1].human = true; // respuesta manual: sin resolución automática IA
+  HF.Diplomacy._addGold(gt, gt.f[1], 400);
+  const lenderBefore = HF.Diplomacy._stockGold(gt.f[1]);
+  const borrowerBefore = HF.Diplomacy._stockGold(gt.f[0]);
+  const prop = HF.Diplomacy.proposeTreaty(gt, 0, 1, HF.TREATY_TYPES.LOAN,
+    { amount: 80, rate: 0.1, turns: 10, lender: 1, borrower: 0, duration: 10 });
+  ok(prop.success && prop.status === 'negotiating', 'tratado de préstamo propuesto, pendiente');
+  ok(HF.Diplomacy._stockGold(gt.f[1]) === lenderBefore &&
+     HF.Diplomacy._stockGold(gt.f[0]) === borrowerBefore,
+    'proponer no mueve oro: el principal se entrega al aceptar');
+  const resp = HF.Diplomacy.respondToTreaty(gt, prop.treatyId, 1, 'accept');
+  const t = gt.treaties.get(prop.treatyId);
+  ok(resp.success && resp.status === 'active' && !!t, 'tratado de préstamo aceptado y activo');
+  ok(HF.Diplomacy._stockGold(gt.f[1]) === lenderBefore - 80,
+    'el prestamista entrega el principal (80)');
+  ok(HF.Diplomacy._stockGold(gt.f[0]) === borrowerBefore + 80,
+    'el prestatario recibe el principal (80)');
+  ok(t && t.loanTerms.principalTransferred === true && t.loanTerms.totalOwed === 160,
+    'deuda = principal + interés simple (80 × (1+0.1×10) = 160)');
+  // Idempotente: reenganchar (deserializar) no vuelve a transferir.
+  const gt2 = HF.deserialize(JSON.parse(JSON.stringify(HF.serialize(gt))));
+  ok(HF.Diplomacy._stockGold(gt2.f[1]) === lenderBefore - 80 &&
+     HF.Diplomacy._stockGold(gt2.f[0]) === borrowerBefore + 80,
+    'guardar/cargar no duplica la entrega del principal');
+  const pay = HF.Diplomacy.processLoanPayments(gt, 0);
+  ok(pay.paid === 16 && t.loanTerms.totalOwed === 144,
+    'primera cuota 16 devuelve deuda (160 → 144)');
+  ok(HF.Diplomacy._stockGold(gt.f[1]) === lenderBefore - 80 + 16,
+    'la cuota vuelve al prestamista');
+}
+{
+  // Prestamista sin oro al aceptar: rechazo sin tocar tesorerías.
+  const gt = newGame(778);
+  gt.f[1].human = true;
+  for (const k of Object.keys(gt.f[1].stock)) gt.f[1].stock[k].gold = 5;
+  HF.syncTotals(gt.f[1]);
+  const lenderBefore = HF.Diplomacy._stockGold(gt.f[1]);
+  const borrowerBefore = HF.Diplomacy._stockGold(gt.f[0]);
+  const prop = HF.Diplomacy.proposeTreaty(gt, 0, 1, HF.TREATY_TYPES.LOAN,
+    { amount: 80, rate: 0.1, turns: 10, lender: 1, borrower: 0, duration: 10 });
+  const resp = HF.Diplomacy.respondToTreaty(gt, prop.treatyId, 1, 'accept');
+  ok(!resp.success && resp.status === 'rejected',
+    'aceptar sin oro para el principal rechaza el tratado');
+  ok(HF.Diplomacy._stockGold(gt.f[1]) === lenderBefore &&
+     HF.Diplomacy._stockGold(gt.f[0]) === borrowerBefore &&
+     gt.f[0].economy.activeLoans.length === 0,
+    'el rechazo no mueve oro ni registra deuda');
+}
+
 // =====================================================================
 // 9. Aislamiento de fallos: el turno nunca se bloquea
 // =====================================================================

@@ -225,5 +225,38 @@ for (const [seed, biome] of [[42, 'forest'], [818512020, 'plains']]) {
   ok(hash(g) === hash(sim), 'diplomacia: estado final idéntico (tesorerías incluidas)');
 }
 
+// Regresión préstamo vía tratado (30-12-2026): aceptar entrega el
+// principal; la repetición reaplica [14,'propose'] + [14,'respond'] y
+// debe mover el mismo oro y cobrar las mismas cuotas, 0 errores.
+{
+  const HF = load();
+  const g = HF.newGame({ mode: 'skirmish', seed: 42, R: 9, biome: 'forest',
+    fog: 'FULL', difficulty: 'easy', goal: { type: 'conquer' }, meta: {},
+    startRes: { gold: 200, food: 60, wood: 60 }, factions: [tribe, rival] });
+  g.f[1].human = true; // aceptación manual registrada como respond
+  const lenderBefore = HF.Diplomacy._stockGold(g.f[1]);
+  const borrowerBefore = HF.Diplomacy._stockGold(g.f[0]);
+  const prop = HF.Diplomacy.proposeTreaty(g, 0, 1, HF.TREATY_TYPES.LOAN,
+    { amount: 80, rate: 0.1, turns: 10, lender: 1, borrower: 0, duration: 10 });
+  const resp = HF.Diplomacy.respondToTreaty(g, prop.treatyId, 1, 'accept');
+  ok(resp.status === 'active' &&
+     HF.Diplomacy._stockGold(g.f[1]) === lenderBefore - 80 &&
+     HF.Diplomacy._stockGold(g.f[0]) === borrowerBefore + 80,
+    'tratado: el principal se entrega al aceptar (80)');
+  for (let t = 0; t < 4 && !g.over; t++) HF.endTurn(g, HF.aiPlay);
+  const payload = JSON.parse(JSON.stringify(HF.replayPayload(g)));
+  ok(payload.log.some(e => e[0] === 14 && e[1] === 'respond' && e[4] === 'accept'),
+    'tratado: la aceptación viaja en el replayLog tipo 14');
+  const H = load();
+  const sim = H.replayStart(payload);
+  let errors = 0;
+  for (const t of payload.log) { try { H.replayApply(sim, t); } catch (e) { errors++; } }
+  ok(errors === 0, 'tratado: replay 0 errores (' + payload.log.length + ' acciones)');
+  ok(hash(g) === hash(sim), 'tratado: estado final idéntico (principal y cuotas)');
+  ok(g.f[0].inflacion === sim.f[0].inflacion &&
+     (g.f[0].volumenBancaPendiente || 0) === (sim.f[0].volumenBancaPendiente || 0),
+    'banca→inflación: I_t y volumen pendiente idénticos en replay');
+}
+
 if (fail) { console.error(fail + ' fallos'); process.exit(1); }
 console.log('TODO OK');

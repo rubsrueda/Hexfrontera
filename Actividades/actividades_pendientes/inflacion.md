@@ -329,3 +329,24 @@ $$I_t = \text{clamp}(I_{t-1} + \Delta I_t, 0, \text{maxInflacion})$$
 - `configInflacion.enabled` permanece en `false`: activación manual tras validación.
 
 > **Compuerta 3:** multiplicadores y persistencia listos en modo controlado. Para activar: cambiar `enabled: true` en `HF.configInflacion` (js/inflation.js) y validar en partida.
+## Adición 30-12-2026 — Banca → inflación (decisión de Ruben)
+
+La banca también incrementa la inflación, para compensar el crecimiento
+con solo cambiar madera. La inflación se reduce con gestión de ciudades
+y caminos; el muro (−75% producción / +75% costes al tope) solo castiga
+la expansión descontrolada o perder ciudades estratégicas/caminos.
+
+- Cada operación de banca (`bankTrade`, `bankExchange`, `bankTradeLegacy`)
+  y el empréstito de capital acumulan en el turno su volumen en
+  equivalente-oro `V` (la pata en oro; en recurso→recurso, el valor en
+  oro de lo entregado; en el empréstito, el principal).
+- Al inicio del turno, `actualizarI_t` consume `V` una sola vez:
+  `presionBanca = V / (V + bancaVolumenRef)` con `bancaVolumenRef = 250`,
+  y suma `ΔI_banca = kBanca · presionBanca` con `kBanca = 0.10` al
+  término territorial, antes del clamp `±maxDeltaTurno` y del tope 0.75.
+- Ejemplos (antes del término territorial): empréstito de 50 → +0.017;
+  venta de 100 → +0.029; venta de 300 → +0.055. Territorio gestionado
+  (ratio 0) resta 0.025/turno y compensa operaciones moderadas.
+- `volumenBancaPendiente` viaja en guardado y snapshot de undo; las
+  acciones de banca reaplicadas en repetición acumulan lo mismo, así
+  `I_t` se reconstruye exacto. Ratios de banca y costes sin tocar.

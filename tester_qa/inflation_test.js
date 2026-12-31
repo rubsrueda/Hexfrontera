@@ -209,5 +209,72 @@ function makeGame() {
     `inflacion se guarda y se restaura por facción (${saved.f[0].inflacion}/${saved.f[1].inflacion})`);
 }
 
+// --- 11. Banca → inflación (30-12-2026) ---
+// presionBanca = V/(V+250); ΔI_banca = 0.10·presionBanca, sumado al
+// término territorial antes del clamp ±0.15. Gestionar ciudades/caminos
+// (ratio 0 → −0.025) compensa operaciones moderadas; vender en masa sube.
+{
+  const mk = (ratio, I) => ({ id: 0, inflacion: I || 0, metricaInflacion: { ratioInflacion: ratio } });
+  // Sin banca ni expansión (ratio en banda muerta): I se mantiene.
+  let f = mk(0.07, 0.2);
+  ok(HF.actualizarI_t(f) === 0.2 && f.volumenBancaUltimo === 0,
+    'sin banca y ratio en banda: I se mantiene');
+  // Territorio gestionado sin banca: baja.
+  f = mk(0, 0.2);
+  ok(Math.abs(HF.actualizarI_t(f) - 0.175) < 1e-9,
+    'territorio gestionado (ratio 0) baja I (−0.025)');
+  // Venta en masa con territorio gestionado: sube pese a la gestión.
+  f = mk(0, 0);
+  HF.registrarVolumenBanca(f, 300);
+  const iMasa = HF.actualizarI_t(f);
+  ok(iMasa > 0.02 && f.volumenBancaPendiente === 0 && f.volumenBancaUltimo === 300,
+    `vender 300 en equivalente-oro sube I pese a gestionar (I=${iMasa.toFixed(4)})`);
+  ok(Math.abs(iMasa - (0.10 * 300 / 550 - 0.025)) < 1e-9,
+    'fórmula exacta: 0.10·V/(V+250) − 0.025 con V=300');
+  // Operación moderada compensada por la gestión: no sube.
+  f = mk(0, 0.1);
+  HF.registrarVolumenBanca(f, 50); // empréstito de capital
+  ok(HF.actualizarI_t(f) < 0.1,
+    'empréstito de 50 con territorio gestionado no sube I (compensado)');
+  // Proporcional y saturante: más volumen, más presión, con rendimientos
+  // decrecientes; y el clamp ±0.15 sigue mandando.
+  const presion = V => { const x = mk(0.07, 0); HF.registrarVolumenBanca(x, V); return HF.actualizarI_t(x); };
+  ok(presion(100) > presion(50) && presion(1000) > presion(300),
+    'la presión crece con el volumen cambiado');
+  ok(presion(100000) <= 0.10 + 1e-9, 'la banca sola nunca pasa de kBanca=0.10 por turno');
+  f = mk(1, 0); HF.registrarVolumenBanca(f, 100000);
+  ok(HF.actualizarI_t(f) === 0.15, 'expansión loca + banca en masa: clamp +0.15 manda');
+  // Acumulación de varias operaciones del turno y consumo único.
+  f = mk(0.07, 0);
+  HF.registrarVolumenBanca(f, 40); HF.registrarVolumenBanca(f, 60);
+  ok(f.volumenBancaPendiente === 100, 'el volumen del turno se acumula entre operaciones');
+  HF.actualizarI_t(f);
+  const iTras = f.inflacion;
+  ok(HF.actualizarI_t(f) === iTras, 'el volumen se consume una sola vez (no se recobra)');
+  // Con enabled=false no se acumula (paridad).
+  HF.configInflacion.enabled = false;
+  f = mk(0.07, 0); HF.registrarVolumenBanca(f, 300);
+  ok(!f.volumenBancaPendiente, 'con enabled=false la banca no acumula presión');
+  HF.configInflacion.enabled = true;
+}
+// Integración con el motor: bankTrade y empréstito registran volumen, y
+// el pendiente sobrevive a guardar/cargar.
+{
+  const { g, cells } = makeGame();
+  const f = g.f[0];
+  const cap = cells[0];
+  f.volumenBancaPendiente = 0;
+  g.cells[cells[1]].res = 3; // recurso MADERA: sin producción de madera la banca no cotiza
+  const venta = HF.bankTrade(g, cap, 'wood', 'gold', 10);
+  ok(venta.ok && f.volumenBancaPendiente === venta.getQty,
+    `vender madera registra su equivalente-oro (${venta.getQty})`);
+  const antes = f.volumenBancaPendiente;
+  ok(HF.loan(g, cap).ok && f.volumenBancaPendiente === antes + HF.CFG.loan.amount,
+    'el empréstito de capital registra su principal como volumen');
+  const saved = HF.deserialize(JSON.parse(JSON.stringify(HF.serialize(g))));
+  ok(saved.f[0].volumenBancaPendiente === f.volumenBancaPendiente,
+    'el volumen pendiente sobrevive a guardar/cargar');
+}
+
 if (fail) { console.error(`\n${fail} comprobaciones CON FALLOS`); process.exit(1); }
 console.log('\nInflación: todo OK');

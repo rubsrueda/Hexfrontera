@@ -21,6 +21,19 @@
     bandaAlta: 0.10,               // Umbral superior para subida
     kSube: 1.0,                    // Velocidad de subida
     kBaja: 0.5,                    // Velocidad de descenso
+    // Banca → inflación (decisión de Ruben, 30-12-2026): cambiar recursos
+    // en la banca o tomar el empréstito de capital alimenta la presión
+    // inflacionaria en proporción al volumen en equivalente-oro del turno.
+    //   presionBanca = V / (V + bancaVolumenRef)        (0..1, saturante)
+    //   ΔI_banca     = kBanca · presionBanca
+    // ΔI_banca se SUMA al ΔI territorial antes del clamp ±maxDeltaTurno:
+    // vender madera en masa para crecer encarece la economía, y gestionar
+    // ciudades/caminos (ratio bajo → término territorial negativo, hasta
+    // −0.025/turno) compensa operaciones moderadas. Ejemplos con V en oro:
+    // empréstito 50 → +0.017; venta de 100 → +0.029; venta de 300 → +0.055
+    // (antes del término territorial y del clamp). Sin banca, ΔI_banca = 0.
+    kBanca: 0.10,                  // Peso máximo de la banca en ΔI por turno
+    bancaVolumenRef: 250,          // Volumen (oro) que da presionBanca = 0.5
     logConsolaDev: false,          // Log por turno solo en depuración explícita
     pesos: {
       edificios: 1.0,
@@ -192,12 +205,39 @@
     return Math.max(0, Math.min(cfg && cfg.maxInflacion != null ? cfg.maxInflacion : I, I));
   };
 
+  // Acumula el volumen de banca del turno en equivalente-oro. Lo llaman
+  // bankTrade/bankExchange/bankTradeLegacy y el empréstito de capital al
+  // ejecutarse (también en repetición: las acciones [5]/[10]/[11]/[12] se
+  // reaplican y acumulan lo mismo, así I_t se reconstruye exacto). El
+  // pendiente viaja en el guardado y en el snapshot de undo.
+  HF.registrarVolumenBanca = function (f, volumenOro) {
+    const cfg = HF.configInflacion;
+    if (!cfg || !cfg.enabled || !f) return 0;
+    const v = typeof volumenOro === 'number' && isFinite(volumenOro) ? Math.max(0, volumenOro) : 0;
+    const prev = typeof f.volumenBancaPendiente === 'number' && isFinite(f.volumenBancaPendiente)
+      ? Math.max(0, f.volumenBancaPendiente) : 0;
+    f.volumenBancaPendiente = prev + v;
+    return f.volumenBancaPendiente;
+  };
+
   HF.actualizarI_t = function (f) {
     const cfg = HF.configInflacion;
     if (!cfg || !cfg.enabled || !f) return inflacionDe(f);
     const rRaw = f.metricaInflacion && f.metricaInflacion.ratioInflacion;
     const r = typeof rRaw === 'number' && isFinite(rRaw) ? Math.max(0, Math.min(1, rRaw)) : 0;
     let d = cfg.kSube * Math.max(0, r - cfg.bandaAlta) - cfg.kBaja * Math.max(0, cfg.bandaBaja - r);
+    // Presión de banca del turno anterior, consumida una sola vez aquí.
+    const V = typeof f.volumenBancaPendiente === 'number' && isFinite(f.volumenBancaPendiente)
+      ? Math.max(0, f.volumenBancaPendiente) : 0;
+    const presionBanca = V > 0 ? V / (V + cfg.bancaVolumenRef) : 0;
+    d += cfg.kBanca * presionBanca;
+    f.volumenBancaPendiente = 0;
+    f.volumenBancaUltimo = V;
+    f.presionBancaUltima = presionBanca;
+    if (f.metricaInflacion) {
+      f.metricaInflacion.volumenBanca = V;
+      f.metricaInflacion.presionBanca = presionBanca;
+    }
     d = Math.max(-cfg.maxDeltaTurno, Math.min(cfg.maxDeltaTurno, d));
     const I = Math.max(0, Math.min(cfg.maxInflacion, inflacionDe(f) + d));
     f.inflacion = I;

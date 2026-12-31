@@ -1452,6 +1452,8 @@
           casillasCubiertasPropias: m.casillasCubiertasPropias,
           casillasEnInflacion: m.casillasEnInflacion,
           ratioInflacion: m.ratioInflacion,
+          volumenBanca: m.volumenBanca || 0,
+          presionBanca: m.presionBanca || 0,
           inflacion: I
         });
       }
@@ -2573,6 +2575,13 @@
     if (r && r.ok && g.replayLog && !g.noReplay) g.replayLog.push([2, b, ci, g.cells[ci] ? g.cells[ci].comp : null]);
     return r;
   };
+  // Volumen de banca en equivalente-oro → presión inflacionaria del turno
+  // (js/inflation.js, HF.registrarVolumenBanca). Se registra al ejecutar la
+  // operación, también al reaplicarla en repetición, para que I_t se
+  // reconstruya exacto. Sin inflación activa es un no-op.
+  function registrarBanca(f, volumenOro) {
+    if (HF.registrarVolumenBanca) HF.registrarVolumenBanca(f, volumenOro);
+  }
   // Expansión acuario: préstamo de emergencia desde la capital.
   function loanRaw(g, ci) {
     const f = g.f[g.cur], c = g.cells[ci];
@@ -2586,6 +2595,7 @@
     s.gold += HF.CFG.loan.amount; syncTotals(f);
     f.loan = { comp, turns: HF.CFG.loan.turns, perTurn: HF.CFG.loan.perTurn, cell: ci };
     (g.bankOps = g.bankOps || []).push({ seat: f.id, kind: 'loan', turn: g.turn, amount: HF.CFG.loan.amount, perTurn: HF.CFG.loan.perTurn, turns: HF.CFG.loan.turns });
+    registrarBanca(f, HF.CFG.loan.amount);
     if (f.human) ev(g, ci, 'Empréstito: +' + HF.CFG.loan.amount + ' oro · deuda ' + HF.CFG.loan.perTurn + '/turno', 'good');
     HF.updateFog(g);
     return { ok: true, amount: HF.CFG.loan.amount, turns: HF.CFG.loan.turns, perTurn: HF.CFG.loan.perTurn };
@@ -2646,6 +2656,7 @@
     HF.updateFog(g);
     if (g.replayLog && !g.noReplay) g.replayLog.push([10, target, qty, ci]);
     (g.bankOps = g.bankOps || []).push({ seat: f.id, kind: 'bank', turn: g.turn, give: 'gold', get: target, qty: cost, getQty: qty });
+    registrarBanca(f, cost);
     return { ok: true, cost: cost, exact: exact, qty: qty, target: target, rate: q.rate };
   };
 
@@ -2696,6 +2707,10 @@
     HF.updateFog(g);
     if (g.replayLog && !g.noReplay) g.replayLog.push([12, ci, give, get, qty]);
     (g.bankOps = g.bankOps || []).push({ seat: f.id, kind: 'bank', turn: g.turn, give: give, get: get, qty: qty, getQty: q.getQty });
+    // Equivalente-oro de la operación: la pata en oro si la hay; en
+    // recurso→recurso, el valor en oro de lo entregado. Una sola pata:
+    // contar ambas duplicaría el volumen.
+    registrarBanca(f, give === 'gold' ? qty : get === 'gold' ? q.getQty : qty * q.qGive.rate);
     return { ok: true, qty: qty, give: give, get: get, getQty: q.getQty, target: get };
   };
   // Semántica antigua solo para repeticiones [11] ya grabadas:
@@ -2720,6 +2735,7 @@
     stock.gold = (stock.gold || 0) + oroObtenido - oroNecesario;
     stock[get] = (stock[get] || 0) + qty;
     syncTotals(f);
+    registrarBanca(f, oroObtenido);
     HF.updateFog(g);
     return { ok: true, qty: qty, target: get, giveNeeded: giveNeeded };
   };
@@ -3256,7 +3272,10 @@
     for (const k of Object.keys(g)) if (k[0] !== '_' && k !== 'undo' && k !== 'fogMap' && k !== 'isReplay' && k !== 'noReplay') o[k] = g[k];
     if (HF.Diplomacy && HF.Diplomacy.plainFaction) o.f = g.f.map(HF.Diplomacy.plainFaction);
     // Inflación acumulada por jugador (Fase 3). Se guardan 0 por defecto si no hay.
-    if (Array.isArray(o.f)) for (const f of o.f) f.inflacion = f.inflacion != null ? f.inflacion : 0;
+    if (Array.isArray(o.f)) for (const f of o.f) {
+      f.inflacion = f.inflacion != null ? f.inflacion : 0;
+      f.volumenBancaPendiente = f.volumenBancaPendiente != null ? f.volumenBancaPendiente : 0;
+    }
     // La identidad del historial debe sobrevivir al guardar/reanudar.
     if (g.replayId) o.replayId = g.replayId;
     if (g.replayCreatedAt) o.replayCreatedAt = g.replayCreatedAt;
@@ -3330,7 +3349,10 @@
       if (f.loan == null || !(f.loan.turns > 0)) f.loan = null;
     }
     // Inflación acumulada por jugador (Fase 3). Se restaura si se guardó.
-    g.f.forEach((f, i) => { f.inflacion = o.f[i] && o.f[i].inflacion != null ? o.f[i].inflacion : 0; });
+    g.f.forEach((f, i) => {
+      f.inflacion = o.f[i] && o.f[i].inflacion != null ? o.f[i].inflacion : 0;
+      f.volumenBancaPendiente = o.f[i] && o.f[i].volumenBancaPendiente != null ? o.f[i].volumenBancaPendiente : 0;
+    });
     for (const f of g.f) {
       if (f.starvationsInduced == null) f.starvationsInduced = 0;
       if (f.wonderCell == null) f.wonderCell = -1;
