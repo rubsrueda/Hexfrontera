@@ -127,6 +127,61 @@
   //   (0 si |P| = 0). Sin capital propia no hay emisores ni presión: la
   //   métrica devuelve ceros (caso no cubierto por la spec).
   // Sin aleatoriedad, sin fechas de sistema: puro conteo determinista.
+  // Detalle de cobertura para pintar el territorio protegido en el mapa
+  // político (idea de Ruben, 30-12-2026): misma cuenta que la métrica,
+  // con los índices de casilla de cada conjunto. Fuente única: la métrica
+  // se deriva de aquí, así lo pintado y lo que alimenta I_t no divergen.
+  // - emisores: ciudades propias comunicadas (ruta vial propia continua
+  //   hasta la capital por camino/campamento/pueblo/ciudad/bastión) y sin
+  //   reconversión pendiente. La capital emite si no está en reconversión.
+  // - cubiertas: casillas propias a hexDist <= 2 de un emisor (19 por
+  //   ciudad aislada: ella y las 18 de alrededor; solo cuentan las propias).
+  // - sinCubrir: casillas propias fuera de todo radio; son las del ratio.
+  // - ciudadesNoEmisoras: ciudades propias que no emiten (sin ruta vial a
+  //   la capital o en reconversión).
+  // Sin capital propia no emite nadie: todo el territorio queda sin cubrir.
+  HF.coberturaInflacion = function (g, f) {
+    const out = { emisores: [], cubiertas: [], sinCubrir: [], ciudadesNoEmisoras: [], totalCasillas: 0, capital: -1 };
+    if (!g || !g.cells || !f) return out;
+    const cells = g.cells;
+    const B_CIUDAD = 5;
+    const own = cells.filter(c => c && c.o === f.id);
+    out.totalCasillas = own.length;
+    const cap = cells.find(c => c && c.cap === 1 && c.b === B_CIUDAD && c.o === f.id);
+    const emisores = [];
+    if (cap) {
+      out.capital = cap.i;
+      const ROAD = { 2: 1, 3: 1, 4: 1, 5: 1, 6: 1 };
+      const byCoord = new Map();
+      for (const c of own) byCoord.set(c.q + ',' + c.r, c);
+      const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+      const seen = new Set();
+      if (ROAD[cap.b]) {
+        seen.add(cap.i);
+        const queue = [cap];
+        while (queue.length > 0) {
+          const c = queue.shift();
+          if (c.b === B_CIUDAD && (c.reconversionRestante | 0) === 0) emisores.push(c);
+          for (const [dq, dr] of DIRS) {
+            const n = byCoord.get((c.q + dq) + ',' + (c.r + dr));
+            if (n && ROAD[n.b] && !seen.has(n.i)) { seen.add(n.i); queue.push(n); }
+          }
+        }
+      }
+    }
+    const emisorIdx = new Set(emisores.map(c => c.i));
+    out.emisores = emisores.map(c => c.i);
+    out.ciudadesNoEmisoras = own
+      .filter(c => c.b === B_CIUDAD && !emisorIdx.has(c.i)).map(c => c.i);
+    const covered = new Set();
+    for (const e of emisores)
+      for (const c of own)
+        if (!covered.has(c.i) && HF.hexDist(e, c) <= 2) covered.add(c.i);
+    out.cubiertas = own.filter(c => covered.has(c.i)).map(c => c.i);
+    out.sinCubrir = own.filter(c => !covered.has(c.i)).map(c => c.i);
+    return out;
+  };
+
   HF.calcularMetricaInflacion = function (g, f) {
     const out = {
       emisoresValidos: 0,
@@ -136,39 +191,16 @@
       ratioInflacion: 0
     };
     if (!g || !g.cells || !f) return out;
-    const cells = g.cells;
-    const B_CIUDAD = 5;
-    const cap = cells.find(c => c && c.cap === 1 && c.b === B_CIUDAD && c.o === f.id);
-    if (!cap) return out;
-    const own = cells.filter(c => c && c.o === f.id);
-    out.totalCasillas = own.length;
-    // BFS vial desde la capital: solo casillas propias con edificación vial.
-    const ROAD = { 2: 1, 3: 1, 4: 1, 5: 1, 6: 1 };
-    const byCoord = new Map();
-    for (const c of own) byCoord.set(c.q + ',' + c.r, c);
-    const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
-    const seen = new Set();
-    const emisores = [];
-    if (ROAD[cap.b]) {
-      seen.add(cap.i);
-      const queue = [cap];
-      while (queue.length > 0) {
-        const c = queue.shift();
-        if (c.b === B_CIUDAD && (c.reconversionRestante | 0) === 0) emisores.push(c);
-        for (const [dq, dr] of DIRS) {
-          const n = byCoord.get((c.q + dq) + ',' + (c.r + dr));
-          if (n && ROAD[n.b] && !seen.has(n.i)) { seen.add(n.i); queue.push(n); }
-        }
-      }
-    }
-    out.emisoresValidos = emisores.length;
-    const covered = new Set();
-    for (const e of emisores)
-      for (const c of own)
-        if (!covered.has(c.i) && HF.hexDist(e, c) <= 2) covered.add(c.i);
-    out.casillasCubiertasPropias = covered.size;
-    out.casillasEnInflacion = out.totalCasillas - covered.size;
-    out.ratioInflacion = out.totalCasillas > 0 ? out.casillasEnInflacion / out.totalCasillas : 0;
+    const cob = HF.coberturaInflacion(g, f);
+    // Sin capital propia no hay presión (caso no cubierto por la spec):
+    // la métrica sigue devolviendo ceros aunque el detalle pinte todo
+    // el territorio sin cubrir.
+    if (cob.capital < 0) return out;
+    out.emisoresValidos = cob.emisores.length;
+    out.totalCasillas = cob.totalCasillas;
+    out.casillasCubiertasPropias = cob.cubiertas.length;
+    out.casillasEnInflacion = cob.sinCubrir.length;
+    out.ratioInflacion = cob.totalCasillas > 0 ? cob.sinCubrir.length / cob.totalCasillas : 0;
     return out;
   };
 

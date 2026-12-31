@@ -276,5 +276,57 @@ function makeGame() {
     'el volumen pendiente sobrevive a guardar/cargar');
 }
 
+// --- 10. Cobertura para el mapa político: territorio protegido ---
+// Capital con su disco completo (19 = ella + 18 alrededor), ciudad
+// comunicada por camino, ciudad aislada y casilla lejana. Lo pintado
+// (coberturaInflacion) y la métrica que alimenta I_t deben coincidir.
+{
+  let seq = 0;
+  const cell = (q, r, extra) => Object.assign(
+    { i: seq++, q, r, t: T.LLANO, o: 0, b: 0, cap: 0, sup: 1, comp: 0, res: 0, reconversionRestante: 0 }, extra);
+  const cells = [cell(0, 0, { b: B.CIUDAD, cap: 1 })];
+  for (let q = -2; q <= 2; q++) for (let r = -2; r <= 2; r++) {
+    if (!q && !r) continue;
+    if (HF.hexDist({ q: 0, r: 0 }, { q, r }) <= 2) cells.push(cell(q, r));
+  }
+  const at = (q, r) => cells.find(c => c.q === q && c.r === r);
+  at(1, 0).b = B.CAMINO; at(2, 0).b = B.CAMINO;
+  const camino = cell(3, 0, { b: B.CAMINO }); cells.push(camino);
+  const comunicada = cell(4, 0, { b: B.CIUDAD }); cells.push(comunicada);
+  const aislada = cell(0, 5, { b: B.CIUDAD }); cells.push(aislada);
+  const lejana = cell(6, 3); cells.push(lejana);
+  const g = { cells }, f = { id: 0 };
+  const cob = HF.coberturaInflacion(g, f);
+  const m = HF.calcularMetricaInflacion(g, f);
+  ok(cob.cubiertas.length === 21 && cob.sinCubrir.length === 2 && cob.totalCasillas === 23,
+    `disco capital 19 + camino y ciudad comunicada cubiertos; aislada y lejana fuera (${cob.cubiertas.length}/${cob.sinCubrir.length}/${cob.totalCasillas})`);
+  ok(eq(cob.emisores.slice().sort((a, b) => a - b), [0, comunicada.i].sort((a, b) => a - b)),
+    'emiten la capital y la ciudad comunicada por camino');
+  ok(eq(cob.ciudadesNoEmisoras, [aislada.i]), 'la ciudad aislada consta como no emisora');
+  ok(cob.sinCubrir.includes(aislada.i) && cob.sinCubrir.includes(lejana.i) &&
+     cob.cubiertas.includes(camino.i) && cob.cubiertas.includes(comunicada.i),
+    'sin cubrir: aislada y lejana; cubiertas: camino y ciudad comunicada');
+  ok(m.emisoresValidos === cob.emisores.length &&
+     m.casillasCubiertasPropias === cob.cubiertas.length &&
+     m.casillasEnInflacion === cob.sinCubrir.length &&
+     m.totalCasillas === cob.totalCasillas &&
+     Math.abs(m.ratioInflacion - cob.sinCubrir.length / cob.totalCasillas) < 1e-12,
+    'la métrica coincide exactamente con la cobertura pintada');
+  // Ciudad comunicada en reconversión: deja de emitir y de proteger.
+  comunicada.reconversionRestante = 2;
+  const cob2 = HF.coberturaInflacion(g, f);
+  ok(cob2.emisores.length === 1 && cob2.ciudadesNoEmisoras.includes(comunicada.i) &&
+     cob2.sinCubrir.includes(comunicada.i),
+    'ciudad en reconversión no emite ni se protege a sí misma');
+  comunicada.reconversionRestante = 0;
+  // Sin capital: nadie emite, todo sin cubrir en el detalle; métrica a cero.
+  at(0, 0).cap = 0;
+  const cob3 = HF.coberturaInflacion(g, f);
+  const m3 = HF.calcularMetricaInflacion(g, f);
+  ok(cob3.emisores.length === 0 && cob3.cubiertas.length === 0 &&
+     cob3.sinCubrir.length === cob3.totalCasillas && m3.ratioInflacion === 0,
+    'sin capital no hay territorio protegido y la métrica sigue a cero');
+}
+
 if (fail) { console.error(`\n${fail} comprobaciones CON FALLOS`); process.exit(1); }
 console.log('\nInflación: todo OK');

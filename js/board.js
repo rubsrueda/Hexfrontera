@@ -1270,6 +1270,21 @@
     // El modo OTAN comparte el fondo limpio de la vista de combate.
     const tactical = combat || nato;
     const editor = this.mode === 'paint' || !!this.mapEditor;
+    // Mapa político: territorio protegido de la inflación (idea de Ruben,
+    // 30-12-2026). Solo se marca el estado —qué casillas propias cubre el
+    // radio 2 de una ciudad emisora comunicada y cuáles quedan fuera—,
+    // sin decirle al jugador qué hacer. La cuenta es la de inflation.js
+    // (HF.coberturaInflacion, fuente única de la métrica), para la facción
+    // que mira este cliente.
+    let cobSets = null;
+    if (politic && g && g.f && g.f[me] && !editor && HF.coberturaInflacion) {
+      const cob = HF.coberturaInflacion(g, g.f[me]);
+      cobSets = {
+        cubiertas: new Set(cob.cubiertas), sinCubrir: new Set(cob.sinCubrir),
+        emisores: new Set(cob.emisores), noEmisoras: new Set(cob.ciudadesNoEmisoras),
+        nCub: cob.cubiertas.length, nSin: cob.sinCubrir.length
+      };
+    }
     const fogPat = fog ? HF.art.fogPattern(ctx, this.cam, this.W, this.H, .6, TILT) : null;
     const items = [], walls = [], combatLabels = [], unitStatus = [], unitLevels = [];
     // Se pintan las casillas de norte a sur (y = 1.5*size*r). Una casilla
@@ -1502,6 +1517,30 @@
         ctx.globalAlpha = .12; ctx.fillStyle = INK; hexPath(ctx, x, y, fs * .9); ctx.fill(); ctx.globalAlpha = 1;
         ctx.strokeStyle = 'rgba(244,239,234,.92)'; ctx.lineWidth = Math.max(2, fs * .1);
         hexPath(ctx, x, y, fs * .84); ctx.stroke();
+      }
+      // Territorio protegido: cubierta = velo cálido claro con borde
+      // dorado pálido; sin cubrir = velo oscuro con borde ámbar a trazos
+      // (distinto del pulso rojo de aislamiento). Ciudad emisora: anillo
+      // dorado grueso; ciudad propia no emisora: anillo gris a trazos.
+      if (cobSets && c.o === me) {
+        if (cobSets.cubiertas.has(c.i)) {
+          ctx.fillStyle = 'rgba(255,214,120,.20)'; hexPath(ctx, x, y, fs * .96); ctx.fill();
+          ctx.strokeStyle = 'rgba(255,224,150,.75)'; ctx.lineWidth = Math.max(1.5, fs * .06);
+          hexPath(ctx, x, y, fs * .88); ctx.stroke();
+        } else if (cobSets.sinCubrir.has(c.i)) {
+          ctx.fillStyle = 'rgba(10,15,29,.48)'; hexPath(ctx, x, y, fs * .96); ctx.fill();
+          ctx.save(); ctx.setLineDash([Math.max(3, fs * .18), Math.max(2, fs * .12)]);
+          ctx.strokeStyle = 'rgba(245,158,66,.95)'; ctx.lineWidth = Math.max(1.5, fs * .07);
+          hexPath(ctx, x, y, fs * .88); ctx.stroke(); ctx.restore();
+        }
+        if (cobSets.emisores.has(c.i)) {
+          ctx.strokeStyle = '#f5b942'; ctx.lineWidth = Math.max(2.5, fs * .13);
+          hexPath(ctx, x, y, fs * .74); ctx.stroke();
+        } else if (cobSets.noEmisoras.has(c.i)) {
+          ctx.save(); ctx.setLineDash([Math.max(3, fs * .16), Math.max(2, fs * .11)]);
+          ctx.strokeStyle = 'rgba(190,198,210,.95)'; ctx.lineWidth = Math.max(2, fs * .1);
+          hexPath(ctx, x, y, fs * .74); ctx.stroke(); ctx.restore();
+        }
       }
       if (resource && c.res) {
         const rc = ['', 'rgba(245,185,66,', 'rgba(74,222,128,', 'rgba(181,122,74,'][c.res] || 'rgba(245,185,66,';
@@ -1834,6 +1873,34 @@
       ctx.restore();
     }
     this._drawFx(ctx, now);
+    // Leyenda del territorio protegido, solo en la vista política: estado,
+    // sin instrucciones. Pequeña y en una esquina para no tapar el mapa.
+    if (cobSets) {
+      const en = HF.lang && HF.lang() === 'en';
+      const rows = [
+        ['rgba(255,214,120,.55)', '#ffe096', (en ? 'Protected' : 'Protegido') + ' · ' + cobSets.nCub],
+        ['rgba(10,15,29,.75)', '#f59e42', (en ? 'Unprotected' : 'Sin proteger') + ' · ' + cobSets.nSin],
+        [null, '#f5b942', en ? 'Issuing city' : 'Ciudad emisora'],
+        [null, 'rgba(190,198,210,.95)', en ? 'Non-issuing city' : 'Ciudad no emisora']
+      ];
+      ctx.save();
+      ctx.font = '700 11px "Plus Jakarta Sans", sans-serif';
+      const tw = Math.max(...rows.map(r => ctx.measureText(r[2]).width));
+      const lw = tw + 34, lh = rows.length * 17 + 10, lx = 8, ly = 62;
+      ctx.fillStyle = 'rgba(8,14,28,.82)';
+      this._roundRect(ctx, lx, ly, lw, lh, 8); ctx.fill();
+      ctx.strokeStyle = 'rgba(244,239,234,.22)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      rows.forEach((r, k) => {
+        const cy = ly + 13 + k * 17;
+        if (r[0]) { ctx.fillStyle = r[0]; hexPath(ctx, lx + 13, cy, 7); ctx.fill(); }
+        ctx.strokeStyle = r[1]; ctx.lineWidth = 2;
+        if (k % 2 === 1) ctx.setLineDash([3, 2]); else ctx.setLineDash([]);
+        hexPath(ctx, lx + 13, cy, 7); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = INK; ctx.fillText(r[2], lx + 26, cy);
+      });
+      ctx.restore();
+    }
     // Limpiar caches para evitar memory leaks (mantener tamaño razonable)
     if (_zenithGradCache.size > 500) _zenithGradCache.clear();
     if (_jitterColorCache.size > 500) _jitterColorCache.clear();
