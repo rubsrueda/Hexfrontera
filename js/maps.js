@@ -78,10 +78,15 @@
     const v = String(value || '').trim();
     if (!v) return null;
     if (/^v1:/i.test(v)) return { kind: 'code', code: v };
+    const partida = /[#?&](?:p|partida)=([A-Za-z0-9]{4,10})/i.exec(v);
+    if (partida) {
+      const code = HF.links && HF.links.normalize ? HF.links.normalize(partida[1]) : partida[1].toUpperCase();
+      return { kind: 'partida', code: code, play: /[#?&](?:jugar|play)=1/i.test(v) };
+    }
     const shortReplay = /[#?&](?:r|rep)=([A-Za-z0-9]{4,10})/i.exec(v);
     if (shortReplay) {
       const code = HF.links && HF.links.normalize ? HF.links.normalize(shortReplay[1]) : shortReplay[1].toUpperCase();
-      return { kind: 'shortReplay', code: code };
+      return { kind: 'shortReplay', code: code, play: /[#?&](?:jugar|play)=1/i.test(v) };
     }
     const short = /[#?&](?:m|mapa)=([A-Za-z0-9]{4,10})/i.exec(v);
     if (short) {

@@ -2131,7 +2131,7 @@
   // Una escaramuza es determinista (semilla + tamaño + bioma + facciones +
   // niebla + dificultad), así que 9 caracteres reproducen el mapa idéntico.
   // ---------------------------------------------------------------------------
-  HF.shareMapLink = function (g) {
+  HF.shareMapLink = async function (g) {
     if (!HF.links) return HF.toast('Enlaces no disponibles');
     if (!g) return;
 
@@ -2143,7 +2143,18 @@
         : 'Solo las escaramuzas se comparten con enlace de semilla');
     }
 
-    const short = HF.links.urlFromGame(g);
+    // Enlace simétrico: mismo código que la repetición, con &jugar=1.
+    // Si la nube no responde se cae al enlace de semilla de siempre.
+    let short = '', symmetric = false;
+    try {
+      if (HF.replays && HF.replays.saveCode && HF.cloud && HF.cloud.shortenMap && HF.shareBase && HF.shareBase()) {
+        HF.toast('Creando enlace…', 1000);
+        const full = await HF.replays.saveCode(g);
+        const r = full ? await HF.cloud.shortenMap(full, '') : null;
+        if (r && r.ok && r.code) { short = HF.links.partidaUrl(r.code, true); symmetric = !!short; }
+      }
+    } catch (e) { }
+    if (!short) short = HF.links.urlFromGame(g);
     if (!short) {
       if (HF.askShareBase) HF.askShareBase(() => HF.shareMapLink(g));
       return HF.toast('Configura la dirección pública para compartir enlaces');
@@ -2161,7 +2172,7 @@
     };
 
     HF.modal(`<h3>🗺️ Jugar este mapa desde cero</h3>
-      <div class="dim small">Esto no es la repetición: quien lo abra empezará una partida nueva en este mapa. Para compartir lo que jugaste, usa «Compartir repetición».</div>
+      <div class="dim small">Esto no es la repetición: quien lo abra empezará una partida nueva en este mapa. Para compartir lo que jugaste, usa «Compartir repetición».${symmetric ? ' Y si te equivocas: quita <b>&amp;jugar=1</b> del enlace y será la repetición, mismo código.' : ''}</div>
       <textarea readonly id="mapUrl" style="min-height:52px;margin-top:8px">${HF.esc(short)}</textarea>
       <div class="dim small" style="margin-top:4px">Semilla ${HF.esc(String(g.seed))} · ${HF.SIZES[HF.links.fromGame(g).size].name} · ${HF.BIOMES[g.biome].name}</div>
       <div class="dim small" style="margin-top:8px">🏆 Reto: conquista una capital rival en ≤ 5 turnos, mismo mapa.</div>

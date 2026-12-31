@@ -149,6 +149,18 @@
 
     const hash = location.hash || '';
 
+    // Enlace simétrico de partida: ?p=X9K2A repetición, ?p=X9K2A&jugar=1
+    // mapa desde cero (también ?r=X9K2A&jugar=1). Mismo código base.
+    const partida = HF.links && HF.links.partidaFromUrl ? HF.links.partidaFromUrl() : null;
+    if (partida) {
+      dropBootSplash();
+      HF.toast(partida.play ? 'Abriendo mapa compartido…' : 'Abriendo repetición compartida…', 1200);
+      Promise.resolve(HF.openPartidaCode(partida.code, partida.play))
+        .then(ok => { if (!ok) openHub(); })
+        .catch(() => { HF.toast('No se pudo abrir el enlace'); openHub(); });
+      return;
+    }
+
     // Enlace corto de repetición: federati.org/?r=X9K2A
     // El código de la partida se guarda en la nube y se resuelve al abrirlo.
     const shortReplayCode = HF.links && HF.links.shortReplayFromUrl ? HF.links.shortReplayFromUrl() : null;
@@ -215,12 +227,26 @@
         openHub();
         return;
       }
-      try {
-        HF.startGame(HF.makeGame(Object.assign({ mode: 'skirmish', goal: { type: 'conquer' } }, spec), HF.loadTribe()));
-      } catch (e) {
-        console.error('[links] no se pudo abrir el mapa compartido:', e);
-        openHub();
-      }
+      const startSeedMap = () => {
+        try {
+          HF.startGame(HF.makeGame(Object.assign({ mode: 'skirmish', goal: { type: 'conquer' } }, spec), HF.loadTribe()));
+        } catch (e) {
+          console.error('[links] no se pudo abrir el mapa compartido:', e);
+          openHub();
+        }
+      };
+      // Si en este equipo hay repetición guardada de esa semilla, se ofrece:
+      // el enlace de mapa no la lleva, pero la asociada conocida sí existe.
+      const known = HF.replays && HF.replays.list
+        ? HF.replays.list().find(e => e.seed === spec.seed && HF.replays.payload(e.id)) : null;
+      if (known) {
+        HF.modal(`<h3>🗺️ Jugar este mapa desde cero</h3>
+          <p class="dim small">En este equipo tienes guardada una repetición de este mapa (${HF.esc(known.label || 'partida')}).</p>
+          <div class="row"><button id="seedReplay">🎬 Ver la repetición</button><button id="seedPlay" class="pri grow">⚔️ Jugar el mapa</button></div>`, m => {
+          m.querySelector('#seedReplay').onclick = () => HF.replays.play(known.id);
+          m.querySelector('#seedPlay').onclick = () => { HF.closeModal(); startSeedMap(); };
+        });
+      } else startSeedMap();
       return;
     }
 

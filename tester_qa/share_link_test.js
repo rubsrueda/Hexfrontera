@@ -157,7 +157,8 @@ ok(replayCalls.length === 2 && replayCalls[1] === 'zABCDEFGHIJKL', 'un código d
   let sharedHtml = '';
   HF.modal = html => { sharedHtml = html; };
   await HF.replays.share('R1');
-  ok(sharedHtml.indexOf('?r=X9K2A') >= 0, 'la repetición se comparte con enlace corto ?r=');
+  ok(sharedHtml.indexOf('?p=X9K2A') >= 0, 'la repetición se comparte con enlace simétrico ?p=');
+  ok(sharedHtml.indexOf('jugar=1') >= 0, 'el modal dice cómo convertirlo en mapa');
   ok(sharedHtml.indexOf('Enlace corto de la repetición') >= 0, 'el modal identifica el enlace corto');
 
   // -------------------------------------------------------------------------
@@ -171,6 +172,32 @@ ok(replayCalls.length === 2 && replayCalls[1] === 'zABCDEFGHIJKL', 'un código d
   ok(gameSrc.indexOf('Jugar este mapa desde cero') >= 0, 'el enlace de semilla se nombra como partida nueva');
   ok(gameSrc.indexOf('Esto no es la repetición') >= 0, 'el modal de mapa avisa que no es la repetición');
   ok(gameSrc.indexOf('>🔗 Enlace corto del mapa<') < 0, 'ya no hay botón ambiguo de enlace del mapa');
+
+  // -------------------------------------------------------------------------
+  // 6. Enlace simétrico: mismo código, &jugar=1 cambia de modelo
+  // -------------------------------------------------------------------------
+  ok(HF.parseMapRef('https://federati.org/?p=X9K2A').kind === 'partida', 'reconoce ?p= como partida');
+  ok(HF.parseMapRef('https://federati.org/?p=X9K2A').play === false, '?p= sin jugar es repetición');
+  ok(HF.parseMapRef('https://federati.org/?p=X9K2A&jugar=1').play === true, '?p=&jugar=1 es mapa');
+  ok(HF.parseMapRef('https://federati.org/?r=X9K2A&jugar=1').play === true, '?r= viejo + &jugar=1 también juega el mapa');
+  ok(HF.links.togglePartidaUrl('https://federati.org/?p=X9K2A') === 'https://federati.org/?p=X9K2A&jugar=1', 'añadir &jugar=1 convierte repetición en mapa');
+  ok(HF.links.togglePartidaUrl('https://federati.org/?p=X9K2A&jugar=1') === 'https://federati.org/?p=X9K2A', 'quitar &jugar=1 convierte mapa en repetición');
+  ok(HF.links.partidaUrl('X9K2A', true) === 'https://federati.org/?p=X9K2A&jugar=1', 'partidaUrl mapa');
+  ok(HF.links.partidaUrl('X9K2A', false) === 'https://federati.org/?p=X9K2A', 'partidaUrl repetición');
+  // Apertura simétrica: jugar ofrece repetición; sin jugar reproduce.
+  let modalHtml = '', playedMap = null;
+  HF.modal = html => { modalHtml = html; };
+  HF.cloud.resolveShortMap = () => Promise.resolve({ ok: true, code: 'jFULL' });
+  replayCalls.length = 0;
+  await HF.openPartidaCode('X9K2A', false);
+  ok(replayCalls.length === 1 && replayCalls[0] === 'jFULL', '?p= abre la repetición del código');
+  await HF.openPartidaCode('X9K2A', true);
+  ok(modalHtml.indexOf('Ver la repetición') >= 0 && modalHtml.indexOf('Jugar el mapa') >= 0, '?p=&jugar=1 ofrece ver la repetición asociada');
+  // Mapa desde payload: misma semilla/config.
+  let started = null;
+  HF.newGame = setup => setup; HF.startGame = g => { started = g; };
+  HF.startMapFromReplayPayload({ setup: { seed: 818512020, R: 9, biome: 'plains', fog: 'EXPLORED', difficulty: 'easy', init: { cells: [1, 2] } }, log: [] });
+  ok(started && started.seed === 818512020 && started.R === 9 && started.mode === 'skirmish' && !started.init && started.customCells.length === 2, 'jugar el mapa arranca misma semilla/config');
 
   console.log(fail ? 'CON FALLOS (' + fail + ')' : 'TODO OK');
   process.exit(fail ? 1 : 0);

@@ -69,9 +69,38 @@
     return p;
   };
 
-  HF.playReplayFromCode = async function (code) {
-    try { HF.playReplay(await HF.decodeReplay(code)); }
+  HF.playReplayFromCode = async function (code, opts) {
+    try { HF.playReplay(await HF.decodeReplay(code), opts); }
     catch (e) { console.error(e); HF.go('hub'); HF.toast('Repetición no válida'); }
+  };
+
+  // Jugar el mapa de una repetición desde cero: misma semilla y
+  // configuración que la partida grabada (foto inicial si la hay).
+  HF.startMapFromReplayPayload = function (payload) {
+    const setup = Object.assign({}, payload.setup, { mode: 'skirmish', isReplay: false });
+    if (setup.init && Array.isArray(setup.init.cells)) setup.customCells = setup.init.cells;
+    delete setup.init;
+    HF.startGame(HF.newGame(setup));
+  };
+  HF.playMapFromReplayCode = async function (code) {
+    try { HF.startMapFromReplayPayload(await HF.decodeReplay(code)); }
+    catch (e) { console.error(e); HF.go('hub'); HF.toast('Mapa no válido'); }
+  };
+  // Enlace simétrico ?p=CODIGO[&jugar=1]: sin jugar = repetición, con
+  // jugar = mapa desde cero. Al abrir el modelo mapa se ofrece ver la
+  // repetición asociada, porque el mismo código la guarda.
+  HF.openPartidaCode = async function (shortCode, play) {
+    if (!HF.cloud || !HF.cloud.resolveShortMap) { HF.toast('Enlaces cortos no disponibles'); return false; }
+    const r = await HF.cloud.resolveShortMap(shortCode);
+    if (!r || !r.ok || !r.code) { HF.toast((r && r.msg) || 'Enlace no válido', 3200); return false; }
+    if (!play) { await HF.playReplayFromCode(r.code, { shortCode: shortCode }); return true; }
+    HF.modal(`<h3>🗺️ Jugar este mapa desde cero</h3>
+      <p class="dim small">Este enlace también guarda la repetición de la partida: quita <b>&amp;jugar=1</b> de la dirección y la verás. O sigue y juega el mapa.</p>
+      <div class="row"><button id="opReplay">🎬 Ver la repetición</button><button id="opPlay" class="pri grow">⚔️ Jugar el mapa</button></div>`, m => {
+      m.querySelector('#opReplay').onclick = () => { HF.closeModal(); HF.playReplayFromCode(r.code, { shortCode: shortCode }); };
+      m.querySelector('#opPlay').onclick = () => { HF.closeModal(); HF.playMapFromReplayCode(r.code); };
+    });
+    return true;
   };
 
   // Aplicación determinista dunha entrada do log. A comparte o visor co
@@ -195,14 +224,11 @@
         // El mismo campo acepta enlaces de mapa cortos (?m=XXXXX), enlaces de
         // semilla (?seed=…) y códigos de mapa (v1:…), no solo repeticiones.
         const ref = HF.parseMapRef ? HF.parseMapRef(raw) : null;
-        if (ref && ref.kind === 'shortReplay') {
+        if (ref && (ref.kind === 'shortReplay' || ref.kind === 'partida')) {
           HF.closeModal();
-          if (!HF.cloud || !HF.cloud.resolveShortMap) { HF.toast('Enlaces cortos no disponibles'); return; }
-          HF.toast('Abriendo repetición…', 1000);
-          HF.cloud.resolveShortMap(ref.code).then(r => {
-            if (!r || !r.ok || !r.code) { HF.toast((r && r.msg) || 'Enlace de repetición no válido', 3200); return; }
-            HF.playReplayFromCode(r.code);
-          }).catch(() => HF.toast('No se pudo abrir el enlace', 3200));
+          HF.toast(ref.play ? 'Abriendo mapa…' : 'Abriendo repetición…', 1000);
+          Promise.resolve(HF.openPartidaCode(ref.code, !!ref.play))
+            .catch(() => HF.toast('No se pudo abrir el enlace', 3200));
           return;
         }
         if (ref && (ref.kind === 'code' || ref.kind === 'id' || ref.kind === 'short' || ref.kind === 'seed')) {
@@ -220,7 +246,7 @@
     });
   };
 
-  HF.playReplay = function (payload) {
+  HF.playReplay = function (payload, opts) {
     HF.closeModal();
     if (HF.onLeave) { HF.onLeave(); HF.onLeave = null; }
     if (HF.bgm) HF.bgm.stop();
@@ -313,11 +339,12 @@
         m.querySelector('#btnPlayThisMap').onclick = () => {
           skipSurvey = true;
           HF.closeModal();
-          try { history.replaceState(null, '', location.pathname); } catch (e) { }
-          const setup = Object.assign({}, payload.setup, { mode: 'skirmish', isReplay: false });
-          if (setup.init && Array.isArray(setup.init.cells)) setup.customCells = setup.init.cells;
-          delete setup.init;
-          try { HF.startGame(HF.newGame(setup)); } catch (e) { console.error(e); HF.go('hub'); }
+          // Enlace simétrico: mismo código, añadiendo &jugar=1.
+          try {
+            const sc = opts && opts.shortCode;
+            history.replaceState(null, '', sc ? location.pathname + '?p=' + sc + '&jugar=1' : location.pathname);
+          } catch (e) { }
+          try { HF.startMapFromReplayPayload(payload); } catch (e) { console.error(e); HF.go('hub'); }
         };
       });
       // REPLAY_FINISHED: al cerrar el resumen y si no se encadenó otra vista.

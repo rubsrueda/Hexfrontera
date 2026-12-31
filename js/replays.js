@@ -175,7 +175,8 @@
         HF.toast('Creando enlace corto…', 1000);
         const r = await HF.cloud.shortenMap(code, e ? e.label : '');
         if (r && r.ok && r.code) {
-          const u = HF.shareUrl ? HF.shareUrl('r', r.code) : '';
+          const u = HF.links && HF.links.partidaUrl ? HF.links.partidaUrl(r.code, false)
+            : (HF.shareUrl ? HF.shareUrl('r', r.code) : '');
           if (u) { url = u; short = true; }
         }
       } catch (err) { }
@@ -185,6 +186,7 @@
       ${noInit ? '<p class="neg small">⚠️ Esta repetición se grabó sin foto del mapa inicial: al reproducirla puede desincronizarse. Las partidas nuevas ya la guardan.</p>' : ''}
       ${url
         ? `<div class="dim small">${short ? 'Enlace corto de la repetición' : 'Enlace'}</div><textarea readonly id="repUrl" style="min-height:80px">${HF.esc(url)}</textarea>
+           ${short ? '<div class="dim small">¿Querías el mapa? Añade <b>&amp;jugar=1</b> al final del enlace y quien lo abra jugará este mapa desde cero.</div>' : ''}
            ${url.length > 6000 ? '<p class="neg small">El enlace es muy largo y algunos chats lo truncan. También puedes compartir el código.</p>' : ''}`
         : `<p class="neg small">Esta copia del juego no tiene una dirección pública: el enlace solo abriría en tu equipo. No depende de tu conexión a internet, sino de la dirección desde la que se abre el juego.</p>
            <button id="repSetup" style="width:100%;margin-bottom:6px">🔗 Configurar dirección pública</button>`}

@@ -205,6 +205,43 @@
     return base ? base + '?r=' + c : '';
   }
 
+  // ---------------------------------------------------------------------------
+  // Enlace simétrico de partida: federati.org/?p=X9K2A  (repetición)
+  //                              federati.org/?p=X9K2A&jugar=1  (mapa desde cero)
+  // Mismo código base (el corto que guarda la partida completa en la nube);
+  // equivocarse al compartir se corrige añadiendo o quitando &jugar=1.
+  // Compatibilidad: ?r=X9K2A sigue siendo repetición y ?r=X9K2A&jugar=1
+  // también juega el mapa; ?seed=… sigue siendo mapa sin repetición.
+  // ---------------------------------------------------------------------------
+  function playFlag(search, hash) {
+    return /[?&](?:jugar|play)=1(?:&|$)/.test(search) || /[?&]modo=(?:mapa|jugar)(?:&|$)/.test(search) ||
+           /[&#](?:jugar|play)=1(?:&|$)/.test(hash);
+  }
+  function partidaFromUrl() {
+    var loc = G.location || {};
+    var search = String(loc.search || ''), hash = String(loc.hash || '');
+    var m = /[?&](?:p|partida)=([A-Za-z0-9]{4,10})/.exec(search) ||
+            /^#(?:p|partida)=([A-Za-z0-9]{4,10})/.exec(hash);
+    if (m) return { code: normalize(m[1]), play: playFlag(search, hash) };
+    var r = shortReplayFromUrl();
+    if (r && playFlag(search, hash)) return { code: r, play: true };
+    return null;
+  }
+  function partidaUrl(code, play) {
+    var c = normalize(code);
+    if (!c) return '';
+    var base = HF.shareBase ? HF.shareBase() : '';
+    if (!base) return '';
+    return base + '?p=' + c + (play ? '&jugar=1' : '');
+  }
+  // Convierte un enlace de un modelo al otro tocando solo el parámetro.
+  function togglePartidaUrl(url) {
+    var u = String(url || '');
+    if (/[?&](?:jugar|play)=1/.test(u)) return u.replace(/&(?:jugar|play)=1/, '').replace(/\?(?:jugar|play)=1&/, '?');
+    if (/[?&](?:p|partida|r|rep)=[A-Za-z0-9]{4,10}/.test(u)) return u + (u.indexOf('?') >= 0 ? '&jugar=1' : '?jugar=1');
+    return u;
+  }
+
   // Reto por enlace: federati.org/?c=TOKEN (10 chars)
   // spec de semilla (40 bits) + turnos objetivo 1..15 (4 bits) + firma.
   // Objetivo: conquistar una capital rival en <= turnos.
@@ -253,6 +290,9 @@
     shortMapUrl: shortMapUrl,
     shortReplayFromUrl: shortReplayFromUrl,
     shortReplayUrl: shortReplayUrl,
+    partidaFromUrl: partidaFromUrl,
+    partidaUrl: partidaUrl,
+    togglePartidaUrl: togglePartidaUrl,
     signature: signature,
     encodeChallenge: encodeChallenge,
     decodeChallenge: decodeChallenge,

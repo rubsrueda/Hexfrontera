@@ -799,7 +799,12 @@
     }
     if (!ref) return Promise.resolve({ ok: false, msg: 'Pega un código o un enlace de mapa' });
     if (ref.kind === 'invalid') return Promise.resolve({ ok: false, msg: 'Código o enlace no válido' });
-    if (ref.kind === 'shortReplay') return Promise.resolve({ ok: false, msg: 'Es un enlace corto de repetición: ábrelo con 🎬 Ver repetición' });
+    if (ref.kind === 'partida' || (ref.kind === 'shortReplay' && ref.play)) {
+      if (action === 'edit') return Promise.resolve({ ok: false, msg: 'Un enlace de partida no se puede editar' });
+      HF.closeModal();
+      return Promise.resolve(HF.openPartidaCode(ref.code, true)).then(ok => ({ ok: !!ok }));
+    }
+    if (ref.kind === 'shortReplay') return Promise.resolve({ ok: false, msg: 'Es un enlace de repetición: añade &jugar=1 para jugar el mapa o ábrelo con 🎬 Ver repetición' });
     if (ref.kind === 'replay') return Promise.resolve({ ok: false, msg: 'Es un enlace de repetición: ábrelo con 🎬 Ver repetición' });
     if (ref.kind === 'short') {
       if (!HF.cloud || !HF.cloud.resolveShortMap) return Promise.resolve({ ok: false, msg: 'Enlaces cortos no disponibles' });
