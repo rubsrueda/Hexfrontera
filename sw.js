@@ -1,6 +1,6 @@
 // La version del cache debe subir en cada release: si no, el navegador sigue
 // sirviendo el JS viejo y los cambios de arte/tamaÃ±os no llegan a la partida.
-const C = 'federati-v246';
+const C = 'federati-v247';
 const FILES = [
   './', 'index.html', 'css/style.css', 'manifest.json', 'icon.svg', 'ai_patterns_v4.json', 'ai_weights.json',
   'fonts/plus-jakarta-sans-latin.woff2', 'fonts/plus-jakarta-sans-latin-ext.woff2', 'fonts/plus-jakarta-sans-cyrillic.woff2',
@@ -14,7 +14,7 @@ const FILES = [
   'js/names.js',
   // scripts que index.html carga y faltaban en cache (CI en rojo, 29-12-2026)
   'js/inflation.js', 'js/tutorial_evaluator.js', 'js/tutorial_ui.js', 'js/tutorial_sugerencias.js', 'js/ai-learning.js', 'js/help/help-data.js', 'js/help/sections/01-fundamentos.js', 'js/help/sections/02-recursos.js', 'js/help/sections/03-asentamientos.js', 'js/help/sections/04-suministro.js', 'js/help/sections/05-combate.js', 'js/help/sections/06-unidades.js', 'js/help/sections/07-ingeniero.js', 'js/help/sections/08-barcos.js', 'js/help/sections/09-estaciones.js', 'js/help/sections/10-tormentas.js', 'js/help/sections/11-comercio.js', 'js/help/sections/12-diplomacia.js', 'js/help/sections/13-banca.js', 'js/help/sections/14-veterania.js', 'js/help/sections/15-victoria.js', 'js/help/sections/16-credo.js', 'js/help/sections/17-deficit.js', 'js/help/sections/18-interfaz.js', 'js/help/sections/19-partida.js', 'js/help/help-ui.js',
-  'js/banter_data.js', 'js/banter.js', 'js/screens.js', 'js/payment.js', 'js/feedback.js', 'js/event-feedback-langs.js', 'js/event-feedback.js', 'js/diplomacy.js', 'js/diplomacy_ai.js', 'js/diplomacy_ui.js', 'js/online.js', 'js/game.js', 'js/federatiAPI.js', 'js/editor.js', 'js/maps.js', 'js/replay.js', 'js/replay-caster-langs.js', 'js/replay-caster.js', 'js/replays.js', 'js/main.js',
+  'js/banter_data.js', 'js/banter.js', 'js/screens.js', 'js/payment.js', 'js/feedback.js', 'js/event-feedback-langs.js', 'js/event-feedback.js', 'js/diplomacy.js', 'js/diplomacy_ai.js', 'js/diplomacy_ui.js', 'js/online.js', 'js/game.js', 'js/federatiAPI.js', 'js/editor.js', 'js/maps.js', 'js/replay.js', 'js/replay-caster-langs.js', 'js/replay-caster.js', 'js/replays.js', 'js/problems-base.js', 'js/problems.js', 'js/main.js',
   // pantalla de introducciÃ³n / lore (especificacion_pantalla_lore.md)
   'js/ui/components/lore-screen/lore-data.js', 'js/ui/components/lore-screen/LoreScreen.js', 'js/ui/components/lore-screen/lore-screen.css',
   'art/escena.png', 'art/pantalla.png', 'art/mapa.png', 'art/informacion.png', 'art/botones.png', 'art/tormenta.png',

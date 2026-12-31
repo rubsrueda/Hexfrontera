@@ -612,6 +612,7 @@
         ${save ? `<button class="big hub-action hub-action-continue" id="cont"><span class="hub-action-icon">➜</span><span class="hub-action-copy">${plain(HF.t('BTN_CONTINUE'))}<small>T${save.turn} · ${HF.esc(save.mode)}</small></span></button>` : ''}
         <button class="big art-big hub-action" id="camp"><img src="art/boton-reclutar.png" alt=""><span class="hub-action-copy">${plain(HF.t('BTN_CAMPAIGN'))}<small>★ ${HF.totalStars()}/90</small></span></button>
         <button class="big art-big hub-action" id="new"><img src="art/boton-construir.png" alt=""><span class="hub-action-copy">${plain(HF.t('BTN_NEW_GAME'))}</span></button>
+        <button class="big art-big hub-action" id="problems"><img src="art/boton-campana.png" alt=""><span class="hub-action-copy">Problemas<small>♟️ posiciones con objetivo</small></span></button>
       </div>
       <div class="dock">
         <button id="tribe" title="${HF.esc(tribe.name)}" aria-label="${HF.esc(tribe.name)}"><span class="dock-crest" style="border-color:${tribe.color}">${HF.crestHTML(tribe.crest, 30)}</span><span class="dock-name">${HF.t('DOCK_TRIBE')}</span></button>
@@ -628,7 +629,7 @@
       if (!r.ok) { HF.sfx('error'); HF.toast(r.msg); }
     });
     on('crashNo', () => { HF.crash.clear(); HF.sfx('click'); HF.go('hub'); });
-    on('camp', () => HF.go('campaign')); on('new', () => HF.go('newgame'));
+    on('camp', () => HF.go('campaign')); on('new', () => HF.go('newgame')); on('problems', () => HF.go('problems'));
     on('tribe', () => HF.go('tribe')); on('editor', () => HF.go('maps')); on('stats', () => HF.go('stats'));
     // delegación: garantiza que Ajustes responda aunque otro handler reemplace el onclick
     el.addEventListener('click', e => {

@@ -22,6 +22,7 @@
 
   const goalText = g => {
     const gl = g.goal || {};
+    if (gl.type === 'problem' && HF.problems) return '♟️ ' + HF.problems.objectiveText(gl);
     return { conquer: 'Conquista: elimina todas las ciudades rivales', survive: `Sobrevive hasta el turno ${gl.n}`, gold: `Reúne ${gl.n} de oro`, territory: `Controla ${gl.n} casillas`, city: `Ten ${gl.n} ciudades`, maxTurns: `Gana antes del turno ${gl.n}`, capital: `Reto: conquista una capital rival en ≤ ${gl.n} turnos` }[gl.type] || 'Conquista';
   };
 
@@ -1915,6 +1916,10 @@
         <div class="small">★ Victoria<br>${g.turn <= m.par ? '★' : '☆'} En ≤ ${m.par} turnos<br>${res.stars === 3 || (res.stars === 2 && g.turn > m.par) ? '★' : '☆'} ${HF.CHTXT[m.challenge]}</div>`;
       }
       if (g.mode === 'daily') extra = `<div style="text-align:center;font-size:20px">${res.official ? (won ? 'Resultado oficial ' + HF.medal(g.turn) : 'Intento oficial fallido') : 'Práctica (no cuenta)'}</div>`;
+      if (g.mode === 'problem' && HF.problemResult) {
+        const pr = HF.problemResult(g);
+        extra = `<div style="text-align:center;font-size:20px">${pr.solved ? '🏆 Problema resuelto' : 'Problema no resuelto'} · ${pr.turnsUsed}/${pr.limit} turnos</div>` + extra;
+      }
       if (g.goal && g.goal.type === 'capital' && HF.challengeResult) {
         const cr = HF.challengeResult(g);
         extra = `<div style="text-align:center;font-size:20px">${cr.achieved ? '🏆 Reto logrado' : 'Reto no logrado'} · capital en ≤ ${cr.turns} turnos · usado: ${cr.turn}</div>` + extra;
@@ -1939,6 +1944,7 @@
         <div class="dim small" style="text-align:center">Conquistadas ${s.captured} · Edificios ${s.built} · Deserciones ${s.deserts}</div><br>
         <button id="btnShareMap" class="pri" style="width:100%;margin-bottom:6px">🔗 Enlace corto del mapa</button>
         <button id="btnShareReplay" style="width:100%;margin-bottom:6px">🎬 Compartir Repetición</button>
+        ${g.mode === 'problem' ? '<button id="btnShareProblem" style="width:100%;margin-bottom:6px">♟️ Compartir problema y resultado</button>' : ''}
         <div class="dim small" style="text-align:center;margin:2px 0 6px">${HF.t('FB_PROMPT')}</div>
         <button id="btnFeedback" style="width:100%;margin-bottom:6px">💬 ${HF.t('FB_CTA')}</button>
         <div class="row"><button id="menu2" class="grow">Menú</button>${g.online ? '' : g.mode === 'campaign' && won && m.idx < 29 ? '<button id="nx" class="pri grow">Siguiente ▶</button>' : '<button id="again" class="pri grow">Repetir</button>'}</div>`, mm => {
@@ -2004,11 +2010,13 @@
         // Si el jugador encadena otra partida, la encuesta de MATCH_OVER espera
         // a que vuelva al menú; no se le planta encima del siguiente tablero.
         if (nx) nx.onclick = () => { g._skipSurvey = true; HF.startGame(HF.makeGame(HF.campaign[m.idx + 1], HF.loadTribe())); };
-        if (ag) ag.onclick = () => { g._skipSurvey = true; HF.go(g.mode === 'campaign' ? 'campaign' : g.mode === 'daily' ? 'daily' : 'newgame'); };
+        if (ag) ag.onclick = () => { g._skipSurvey = true; if (g.mode === 'problem' && g._problem && HF.problems) HF.problems.play(g._problem); else HF.go(g.mode === 'campaign' ? 'campaign' : g.mode === 'daily' ? 'daily' : 'newgame'); };
         const fbk = mm.querySelector('#btnFeedback');
         if (fbk) fbk.onclick = () => { if (HF.feedback) HF.feedback.open({ stack: true }); };
         const shm = mm.querySelector('#btnShareMap');
         if (shm) shm.onclick = () => HF.shareMapLink(g);
+        const shp = mm.querySelector('#btnShareProblem');
+        if (shp) shp.onclick = () => HF.problems && HF.problems.share(g);
         const sh = mm.querySelector('#btnShareReplay');
         if (sh) sh.onclick = () => {
           if (HF.replays && HF.replays.share) return HF.replays.share(g.replayId, g);
@@ -2097,7 +2105,7 @@
     // Prólogo cinematográfico: solo la primera vez (configurable en Ajustes).
     // Se omite en el tutorial de primer contacto (_tutorial).
     if (!g._tutorial && HF.introCrawl) HF.introCrawl(g);
-    if ((g.turn === 1 && g.mode !== 'skirmish') || g.mode === 'daily' || (g.meta && g.meta.challenge && g.turn === 1)) {
+    if ((g.turn === 1 && g.mode !== 'skirmish') || g.mode === 'daily' || (g.meta && g.meta.challenge && g.turn === 1) || (g.meta && g.meta.problem)) {
       const m = g.meta || {};
       HF.modal(`<h3>${HF.esc(m.name || 'Desafío')}</h3><p>${goalText(g)}</p>${m.par ? `<div class="dim small">★ en ≤ ${m.par} turnos · ★ ${HF.CHTXT[m.challenge]}</div>` : ''}<br><button class="pri" id="x" style="width:100%">¡Vamos!</button>`, mm => mm.querySelector('#x').onclick = HF.closeModal);
     }

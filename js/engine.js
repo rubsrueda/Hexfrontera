@@ -2861,6 +2861,12 @@
     }
     const me = g.f[0];
     if (!me.alive) return finish(g, -1, 'Tu civilización ha caído');
+    // En un problema manda el objetivo enunciado, no la dominación genérica.
+    if (g.goal && g.goal.type === 'problem') {
+      const pr = HF.problemEvaluate(g);
+      if (pr && pr.done) return finish(g, pr.solved ? 0 : -1, pr.reason);
+      return;
+    }
     if (g.f.slice(1).every(f => !f.alive) && g.f.length > 1) return finish(g, 0, 'Dominación total');
     for (const f of g.f) {
       if (!f.alive) continue;
@@ -2879,6 +2885,71 @@
       if (g.turn > gl.n) return finish(g, -1, 'Reto no logrado: la capital sigue en pie tras ' + gl.n + ' turnos');
     }
     if (has(me, 'WIN_BLITZKRIEG') && g.turn > HF.CFG.win.blitzTurn) return finish(g, -1, 'Blitzkrieg: demasiado lento');
+  };
+  // ---------- problemas (fase 3.2) ----------
+  // Un problema es una posición guardada con objetivo y límite de turnos.
+  // goal: {type:'problem', kind, cell?, startTurn, limit}
+  // kind: capital | city | survive | debt | win. El objetivo se enuncia,
+  // nunca la solución. Solo se evalúa desde startTurn: el log previo que
+  // reconstruye la posición no puede resolverlo antes de empezar.
+  HF.problemDebt = function (g, seat) {
+    const f = g && g.f && g.f[seat || 0];
+    if (!f) return 0;
+    let n = 0;
+    if (f.loan && f.loan.turns > 0) n += f.loan.turns * (f.loan.perTurn || 0);
+    const ids = (f.economy && f.economy.activeLoans) || [];
+    if (g.treaties && typeof g.treaties.get === 'function') {
+      for (const id of ids) {
+        const t = g.treaties.get(id);
+        if (t && t.status === 'active' && t.loanTerms) n += Math.max(0, t.loanTerms.remaining || 0);
+      }
+    } else if (ids.length) n += ids.length;
+    return n;
+  };
+  HF.problemEvaluate = function (g) {
+    const gl = (g && g.goal) || {};
+    if (gl.type !== 'problem') return null;
+    const start = gl.startTurn || g.turn, limit = Math.max(1, gl.limit || 1);
+    const used = Math.max(0, Math.min(limit, g.turn - start + 1));
+    const base = { kind: gl.kind, limit, startTurn: start, turnsUsed: used, done: false, solved: false };
+    if (g.turn < start) return base;
+    if (!g.f[0].alive) return Object.assign(base, { done: true, reason: 'Problema no resuelto: tu civilización ha caído' });
+    let met = false, reason = '';
+    if (gl.kind === 'capital' || gl.kind === 'city') {
+      const c = gl.cell != null ? g.cells[gl.cell] : null;
+      met = !!(c && c.o === 0);
+      reason = gl.kind === 'capital' ? 'Problema resuelto: capital conquistada' : 'Problema resuelto: ciudad conquistada';
+    } else if (gl.kind === 'survive') {
+      const cap = gl.cell != null ? g.cells[gl.cell] : null;
+      met = g.turn >= start + limit && (!cap || cap.o === 0) &&
+        (!gl.minTerritory || HF.territory(g, 0) >= gl.minTerritory);
+      if (met) base.turnsUsed = limit;
+      reason = 'Problema resuelto: has sobrevivido ' + limit + ' turnos';
+    } else if (gl.kind === 'debt') {
+      const cap = gl.cell != null ? g.cells[gl.cell] : null;
+      met = HF.problemDebt(g, 0) <= 0 && (!cap || cap.o === 0) &&
+        (!gl.minGold || g.f[0].gold >= gl.minGold);
+      reason = 'Problema resuelto: sin deuda y con la capital';
+    } else if (gl.kind === 'win') {
+      met = g.f.length > 1 && g.f.slice(1).every(f => !f.alive);
+      reason = 'Problema resuelto: victoria';
+    }
+    if (met && (gl.kind === 'survive' || g.turn <= start + limit - 1)) {
+      return Object.assign(base, { done: true, solved: true, reason: reason + ' en ' + base.turnsUsed + ' turnos' });
+    }
+    if ((gl.kind === 'survive' || gl.kind === 'debt') && gl.cell != null && g.cells[gl.cell] && g.cells[gl.cell].o !== 0) {
+      return Object.assign(base, { done: true, reason: 'Problema no resuelto: la capital ha caído' });
+    }
+    if (g.turn > start + limit - 1) {
+      return Object.assign(base, { done: true, turnsUsed: limit, reason: 'Problema no resuelto en ' + limit + ' turnos' });
+    }
+    return base;
+  };
+  HF.problemResult = function (g) {
+    const pr = HF.problemEvaluate(g);
+    if (!pr) return null;
+    if (g.over) { pr.done = true; pr.solved = !!g.over.won; }
+    return pr;
   };
   HF.challengeResult = function (g) {
     const gl = (g && g.goal) || {};

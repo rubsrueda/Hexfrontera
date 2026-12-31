@@ -92,6 +92,19 @@
       return;
     }
 
+    // Problema compartido: federati.org/?problema=XXXXX (corto, nube) o
+    // #problema=z… (posición completa en el enlace, sin servidor).
+    const problemInUrl = /[?&]problema=/.test(String(location.search || '')) || hash.startsWith('#problema=');
+    if (problemInUrl) {
+      dropBootSplash();
+      const code = hash.startsWith('#problema=') ? hash.slice(10)
+        : (new URLSearchParams(location.search).get('problema') || '');
+      HF.toast('Abriendo problema…', 1200);
+      Promise.resolve(HF.problems.openCode(code)).then(ok => { if (!ok) openHub(); })
+        .catch(() => { HF.toast('Enlace de problema no válido', 3200); openHub(); });
+      return;
+    }
+
     // Reto por enlace: federati.org/?c=TOKEN — capital rival en <= N turnos.
     const challengeInUrl = /[?&](?:c|reto)=/.test(String(location.search || '')) || /^#(?:c|reto)=/.test(hash);
     if (challengeInUrl) {

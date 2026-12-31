@@ -165,6 +165,7 @@
     if (kind === 'seed') return base + '?seed=' + v;
     if (kind === 'm') return base + '?m=' + v;
     if (kind === 'r') return base + '?r=' + v;
+    if (kind === 'problema') return base + '?problema=' + v;
     return base + '#' + kind + '=' + v;
   };
   let ac = null;
