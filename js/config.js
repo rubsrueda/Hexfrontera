@@ -22,6 +22,16 @@
       base: 'https://federati.org/',
       legacy: ['https://rubsrueda.github.io/Hexfrontera/']
     },
+    // Cuentas sociales oficiales (creadas el 31 dic 2026 con
+    // contacto@federati.org). Discord aun no tiene URL publica de perfil
+    // (usuario federatiorg) ni servidor: se deja vacio y el boton queda
+    // deshabilitado hasta que exista enlace de invitacion al servidor.
+    social: {
+      youtube: 'https://www.youtube.com/@Federati',
+      tiktok: 'https://www.tiktok.com/@federati.org',
+      reddit: 'https://www.reddit.com/user/Federatiorg/',
+      discord: ''
+    },
     // Endurecimiento del cliente (js/security.js) y de la nube
     // (sql/security_hardening.sql).
     //   allowedHosts: dominios donde el juego puede usar los servicios en línea.
