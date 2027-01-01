@@ -15,11 +15,11 @@
   HF.configInflacion = {
     enabled: true,                 // Fase 3 completada: activación controlada
     reconversionTurnosBase: 3,     // Turnos iniciales de reconversión tras absorber
-    maxInflacion: 0.75,            // Tope global (75%)
-    maxDeltaTurno: 0.15,           // Variación máxima por turno (±0.15)
+    maxInflacion: 0.50,            // Tope global (50%; era 75%, reducido 31-12-2026: en simulación I vivía en el tope desde T11)
+    maxDeltaTurno: 0.10,           // Variación máxima por turno (±0.10; era ±0.15)
     bandaBaja: 0.05,               // Umbral inferior para descenso
     bandaAlta: 0.10,               // Umbral superior para subida
-    kSube: 1.0,                    // Velocidad de subida
+    kSube: 0.7,                    // Velocidad de subida (era 1.0)
     kBaja: 0.5,                    // Velocidad de descenso
     // Banca → inflación (decisión de Ruben, 30-12-2026): cambiar recursos
     // en la banca o tomar el empréstito de capital alimenta la presión
@@ -237,7 +237,7 @@
   // general no se toca: sin estos campos, todo es como siempre.
   const capDe = f => {
     const cfg = HF.configInflacion;
-    const base = cfg && cfg.maxInflacion != null ? cfg.maxInflacion : 0.75;
+    const base = cfg && cfg.maxInflacion != null ? cfg.maxInflacion : 0.50;
     return f && typeof f.inflCap === 'number' && isFinite(f.inflCap) ? Math.min(base, Math.max(0, f.inflCap)) : base;
   };
   const escalaDe = f => f && typeof f.inflScale === 'number' && isFinite(f.inflScale)

@@ -1,49 +1,49 @@
 [
   {
     "id": "base-1",
-    "title": "Salir del agujero",
+    "title": "La ciudad señalada",
     "objective": {
-      "kind": "debt",
-      "cell": 62,
-      "limit": 3,
-      "minGold": 50
+      "kind": "city",
+      "cell": 239,
+      "limit": 8
     },
     "difficulty": {
-      "label": "difícil",
-      "solveRate": 0.2,
+      "label": "fácil",
+      "solveRate": 0.8,
       "trials": 10,
-      "medianTurns": 3
+      "medianTurns": 5
     }
   },
   {
     "id": "base-2",
-    "title": "Deuda y territorio",
+    "title": "Salir del agujero",
     "objective": {
       "kind": "debt",
-      "cell": 60,
-      "limit": 5,
+      "cell": 80,
+      "limit": 3,
       "minGold": 50
     },
     "difficulty": {
       "label": "difícil",
       "solveRate": 0.1,
       "trials": 10,
-      "medianTurns": 5
+      "medianTurns": 3
     }
   },
   {
     "id": "base-3",
-    "title": "La ciudad señalada",
+    "title": "Aguantar la línea",
     "objective": {
-      "kind": "city",
-      "cell": 134,
-      "limit": 8
+      "kind": "survive",
+      "cell": 62,
+      "limit": 10,
+      "minTerritory": 17
     },
     "difficulty": {
       "label": "fácil",
-      "solveRate": 0.7,
+      "solveRate": 0.8,
       "trials": 10,
-      "medianTurns": 3
+      "medianTurns": 10
     }
   },
   {
@@ -51,35 +51,97 @@
     "title": "Un bastión menos",
     "objective": {
       "kind": "city",
-      "cell": 183,
+      "cell": 31,
       "limit": 8
     },
     "difficulty": {
-      "label": "medio",
-      "solveRate": 0.4,
+      "label": "fácil",
+      "solveRate": 0.8,
+      "trials": 10,
+      "medianTurns": 3
+    }
+  },
+  {
+    "id": "base-5",
+    "title": "Deuda y territorio",
+    "objective": {
+      "kind": "debt",
+      "cell": 190,
+      "limit": 4,
+      "minGold": 50
+    },
+    "difficulty": {
+      "label": "difícil",
+      "solveRate": 0.2,
       "trials": 10,
       "medianTurns": 4
     }
   },
   {
-    "id": "base-5",
-    "title": "Aguantar la línea",
+    "id": "base-6",
+    "title": "Pagar y seguir",
+    "objective": {
+      "kind": "debt",
+      "cell": 92,
+      "limit": 6,
+      "minGold": 50
+    },
+    "difficulty": {
+      "label": "medio",
+      "solveRate": 0.6,
+      "trials": 10,
+      "medianTurns": 6
+    }
+  },
+  {
+    "id": "base-7",
+    "title": "La plaza fronteriza",
+    "objective": {
+      "kind": "city",
+      "cell": 134,
+      "limit": 8
+    },
+    "difficulty": {
+      "label": "fácil",
+      "solveRate": 0.8,
+      "trials": 10,
+      "medianTurns": 4
+    }
+  },
+  {
+    "id": "base-8",
+    "title": "Tomar la plaza",
+    "objective": {
+      "kind": "city",
+      "cell": 183,
+      "limit": 8
+    },
+    "difficulty": {
+      "label": "fácil",
+      "solveRate": 0.8,
+      "trials": 10,
+      "medianTurns": 4
+    }
+  },
+  {
+    "id": "base-9",
+    "title": "Tres turnos de infierno",
     "objective": {
       "kind": "survive",
       "cell": 208,
       "limit": 10,
-      "minTerritory": 14
+      "minTerritory": 15
     },
     "difficulty": {
-      "label": "fácil",
-      "solveRate": 0.7,
+      "label": "medio",
+      "solveRate": 0.5,
       "trials": 10,
       "medianTurns": 10
     }
   },
   {
-    "id": "base-6",
-    "title": "La plaza fronteriza",
+    "id": "base-10",
+    "title": "La ciudad del río",
     "objective": {
       "kind": "city",
       "cell": 258,
@@ -93,80 +155,18 @@
     }
   },
   {
-    "id": "base-7",
-    "title": "Tres turnos de infierno",
-    "objective": {
-      "kind": "survive",
-      "cell": 230,
-      "limit": 10,
-      "minTerritory": 17
-    },
-    "difficulty": {
-      "label": "medio",
-      "solveRate": 0.5,
-      "trials": 10,
-      "medianTurns": 10
-    }
-  },
-  {
-    "id": "base-8",
-    "title": "Tomar la plaza",
+    "id": "base-11",
+    "title": "La plaza del norte",
     "objective": {
       "kind": "city",
       "cell": 28,
       "limit": 8
     },
     "difficulty": {
-      "label": "medio",
-      "solveRate": 0.4,
-      "trials": 10,
-      "medianTurns": 4
-    }
-  },
-  {
-    "id": "base-9",
-    "title": "Pagar y seguir",
-    "objective": {
-      "kind": "debt",
-      "cell": 76,
-      "limit": 3,
-      "minGold": 50
-    },
-    "difficulty": {
-      "label": "difícil",
-      "solveRate": 0.2,
-      "trials": 10,
-      "medianTurns": 3
-    }
-  },
-  {
-    "id": "base-10",
-    "title": "La ciudad del río",
-    "objective": {
-      "kind": "city",
-      "cell": 215,
-      "limit": 8
-    },
-    "difficulty": {
-      "label": "difícil",
-      "solveRate": 0.2,
-      "trials": 10,
-      "medianTurns": 1
-    }
-  },
-  {
-    "id": "base-11",
-    "title": "La plaza del norte",
-    "objective": {
-      "kind": "city",
-      "cell": 25,
-      "limit": 8
-    },
-    "difficulty": {
       "label": "difícil",
       "solveRate": 0.3,
       "trials": 10,
-      "medianTurns": 6
+      "medianTurns": 5
     }
   },
   {
@@ -174,14 +174,14 @@
     "title": "El último bastión",
     "objective": {
       "kind": "city",
-      "cell": 29,
+      "cell": 262,
       "limit": 8
     },
     "difficulty": {
-      "label": "medio",
-      "solveRate": 0.4,
+      "label": "difícil",
+      "solveRate": 0.2,
       "trials": 10,
-      "medianTurns": 2
+      "medianTurns": 4
     }
   },
   {
@@ -189,14 +189,14 @@
     "title": "La capital a la vista",
     "objective": {
       "kind": "capital",
-      "cell": 94,
-      "limit": 11
+      "cell": 207,
+      "limit": 12
     },
     "difficulty": {
       "label": "difícil",
       "solveRate": 0.1,
       "trials": 10,
-      "medianTurns": 11
+      "medianTurns": 12
     }
   }
 ]

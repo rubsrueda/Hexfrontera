@@ -63,22 +63,22 @@ ok(HF.redondeoProd(4.9) === 4 && HF.redondeoProd(4) === 4, 'redondeoProd = floor
 {
   const p = HF.aplicarProduccion({ gold: 10, food: 7, wood: 0 }, F(0.5));
   ok(eq(p, { gold: 5, food: 3, wood: 0 }), `producción con I=0.5 se parte y redondea a la baja (${JSON.stringify(p)})`);
-  const p2 = HF.aplicarProduccion({ gold: 10 }, F(0.75));
-  ok(eq(p2, { gold: 2 }) && !('food' in p2), `producción no inventa claves (${JSON.stringify(p2)})`);
-  ok(HF.multProd(F(5)) === 0.25, 'I_t se sanea al tope 0.75 (multProd = 0.25)');
+  const p2 = HF.aplicarProduccion({ gold: 10 }, F(0.5));
+  ok(eq(p2, { gold: 5 }) && !('food' in p2), `producción no inventa claves (${JSON.stringify(p2)})`);
+  ok(HF.multProd(F(5)) === 0.5, 'I_t se sanea al tope 0.50 (multProd = 0.5)');
   ok(HF.multCoste(F(NaN), 'unidades') === 1, 'I_t corrupto (NaN) no encarece nada');
 }
 
 // --- 6. Inercia de I_t ---
 {
   const f = { id: 0, inflacion: 0, metricaInflacion: { ratioInflacion: 0.5 } };
-  ok(HF.actualizarI_t(f) === 0.15, 'ratio 0.5 → I_t sube el máximo por turno (+0.15)');
+  ok(HF.actualizarI_t(f) === 0.10, 'ratio 0.5 → I_t sube el máximo por turno (+0.10)');
   f.metricaInflacion.ratioInflacion = 0.07;
-  ok(HF.actualizarI_t(f) === 0.15, 'ratio en banda muerta (0.05-0.10) → I_t no se mueve');
+  ok(HF.actualizarI_t(f) === 0.10, 'ratio en banda muerta (0.05-0.10) → I_t no se mueve');
   f.metricaInflacion.ratioInflacion = 0;
-  ok(Math.abs(HF.actualizarI_t(f) - 0.125) < 1e-9, 'ratio 0 → I_t baja kBaja·bandaBaja (−0.025)');
-  f.inflacion = 0.74; f.metricaInflacion.ratioInflacion = 1;
-  ok(HF.actualizarI_t(f) === 0.75, 'I_t no pasa del tope 0.75');
+  ok(Math.abs(HF.actualizarI_t(f) - 0.075) < 1e-9, 'ratio 0 → I_t baja kBaja·bandaBaja (−0.025)');
+  f.inflacion = 0.49; f.metricaInflacion.ratioInflacion = 1;
+  ok(HF.actualizarI_t(f) === 0.50, 'I_t no pasa del tope 0.50');
   f.inflacion = 0.01; f.metricaInflacion.ratioInflacion = 0;
   ok(HF.actualizarI_t(f) === 0, 'I_t no baja de 0');
 }
@@ -211,7 +211,7 @@ function makeGame() {
 
 // --- 11. Banca → inflación (30-12-2026) ---
 // presionBanca = V/(V+250); ΔI_banca = 0.10·presionBanca, sumado al
-// término territorial antes del clamp ±0.15. Gestionar ciudades/caminos
+// término territorial antes del clamp ±0.10. Gestionar ciudades/caminos
 // (ratio 0 → −0.025) compensa operaciones moderadas; vender en masa sube.
 {
   const mk = (ratio, I) => ({ id: 0, inflacion: I || 0, metricaInflacion: { ratioInflacion: ratio } });
@@ -237,13 +237,13 @@ function makeGame() {
   ok(HF.actualizarI_t(f) < 0.1,
     'empréstito de 50 con territorio gestionado no sube I (compensado)');
   // Proporcional y saturante: más volumen, más presión, con rendimientos
-  // decrecientes; y el clamp ±0.15 sigue mandando.
+  // decrecientes; y el clamp ±0.10 sigue mandando.
   const presion = V => { const x = mk(0.07, 0); HF.registrarVolumenBanca(x, V); return HF.actualizarI_t(x); };
   ok(presion(100) > presion(50) && presion(1000) > presion(300),
     'la presión crece con el volumen cambiado');
   ok(presion(100000) <= 0.10 + 1e-9, 'la banca sola nunca pasa de kBanca=0.10 por turno');
   f = mk(1, 0); HF.registrarVolumenBanca(f, 100000);
-  ok(HF.actualizarI_t(f) === 0.15, 'expansión loca + banca en masa: clamp +0.15 manda');
+  ok(HF.actualizarI_t(f) === 0.10, 'expansión loca + banca en masa: clamp +0.10 manda');
   // Acumulación de varias operaciones del turno y consumo único.
   f = mk(0.07, 0);
   HF.registrarVolumenBanca(f, 40); HF.registrarVolumenBanca(f, 60);

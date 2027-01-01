@@ -9,8 +9,8 @@ HF.updateFog=()=>{};
 let fail=0;const ok=(c,m)=>{console.log((c?'ok   ':'FAIL ')+m);if(!c)fail++;};
 // Sin campos: balance general intacto
 const full={id:0,inflacion:0.75};
-ok(Math.abs(HF.multCoste(full,'unidades')-1.75)<1e-9,'sin inflCap: coste x1.75 como siempre');
-ok(Math.abs(HF.multProd(full)-0.25)<1e-9,'sin inflScale: producción x0.25 como siempre');
+ok(Math.abs(HF.multCoste(full,'unidades')-1.5)<1e-9,'sin inflCap: coste x1.5 (tope general 0.50)');
+ok(Math.abs(HF.multProd(full)-0.5)<1e-9,'sin inflScale: producción x0.5 (tope general 0.50)');
 // Primera partida: tope 0.25, pesos 0.5
 const first={id:0,inflacion:0.75,inflCap:0.25,inflScale:0.5,metricaInflacion:{ratioInflacion:1}};
 ok(Math.abs(HF.multCoste(first,'unidades')-1.125)<1e-9,'primera partida: coste x1.125');
