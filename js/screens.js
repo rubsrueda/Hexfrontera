@@ -611,7 +611,7 @@
     // Jerarquía clara: una sola acción principal (Continuar si hay partida;
     // si no, Campaña, que es la entrada guiada) y el resto en segundo plano.
     // Sin tocar css/style.css: el énfasis va en línea sobre las clases hub-*.
-    const priStyle = 'min-height:68px;background:linear-gradient(180deg,rgba(184,121,26,.92),rgba(139,87,18,.88));border-color:rgba(245,199,101,.85);box-shadow:0 6px 18px rgba(139,87,18,.35),inset 0 1px 0 rgba(255,240,190,.35)';
+    const priStyle = 'min-height:68px;background:linear-gradient(180deg,rgba(16,36,56,.94),rgba(10,24,40,.94));border-color:rgba(245,199,101,.85);box-shadow:0 6px 18px rgba(139,87,18,.35),inset 0 1px 0 rgba(255,240,190,.35)';
     const secStyle = 'min-height:54px;opacity:.88';
     el.innerHTML = `<div class="screen hub">
       <div class="hub-header">

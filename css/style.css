@@ -978,3 +978,26 @@ select:focus,input:focus,textarea:focus{border-color:rgba(245,185,66,.65);box-sh
 }
 
 #modal.hf-modal-out{pointer-events:none}
+
+/* Banda reto diario: legibilidad (31 dic 2026, captura de Ruben).
+   El degradado dorado caía a marrón oscuro y el texto se cortaba en
+   móvil: fondo azul noche casi opaco, dorado claro sólido sin degradado
+   a marrón, tamaños legibles y columna de texto que puede encoger. */
+.cta-banner{background:linear-gradient(90deg,rgba(7,17,30,.88),rgba(10,24,40,.8));border:1px solid rgba(245,211,139,.45);padding:8px 10px 8px 6px;box-sizing:border-box;max-width:100%}
+.cta-banner>.grow{flex:1 1 auto;min-width:0}
+.cta-kicker{font-size:10.5px;letter-spacing:2px;color:#FFD98A;text-shadow:0 1px 3px rgba(0,0,0,.8)}
+.cta-title{font-size:18px;line-height:1.15;color:#FFE9A8;background:none;-webkit-background-clip:initial;background-clip:initial;-webkit-text-fill-color:#FFE9A8;text-shadow:0 1px 3px rgba(0,0,0,.85);overflow-wrap:break-word}
+.cta-sub{font-size:12px;line-height:1.3;color:#FFF3D6;text-shadow:0 1px 3px rgba(0,0,0,.85);overflow-wrap:break-word}
+.cta-go{flex:none}
+@media (max-width:420px){.cta-banner{gap:8px}.cta-parchment{width:44px;height:44px}.cta-title{font-size:16.5px}.cta-sub{font-size:11.5px}.cta-go{padding:7px 10px}}
+
+/* Dorado legible en todo el juego (31 dic 2026): el degradado que caía
+   a marrón oscuro (#80501c/#87551d, 2,8:1) estaba en wordmark del hub,
+   acciones del hub, banda diaria y títulos de pantallas secundarias.
+   Unificado: dorado claro sólido, sin degradado a marrón, sombra suave. */
+.hub-wordmark,.sec-title,.hub-action-copy{color:#FFE9A8;background:none;-webkit-background-clip:initial;background-clip:initial;-webkit-text-fill-color:#FFE9A8;text-shadow:0 2px 6px rgba(0,0,0,.75)}
+.hub-action-copy small{font-size:11px;color:#FFF3D6;-webkit-text-fill-color:#FFF3D6;text-shadow:0 1px 3px rgba(0,0,0,.85)}
+.hub-subtitle{color:#FFF3D6;text-shadow:0 1px 4px rgba(0,0,0,.85)}
+.sec-action,.sec-back{color:#FFDF8E}
+.hub-action-icon{color:#FFDF8E}
+.dock button{color:#FFF3D6}
