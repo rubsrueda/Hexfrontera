@@ -189,7 +189,7 @@
     if (g && g.treaties && typeof g.treaties.values === 'function') {
       for (const t of g.treaties.values()) {
         const ln = t && t.loanTerms;
-        if (t && t.status === 'active' && ln && ln.borrower === f.id)
+        if (t && (t.status === 'active' || t.status === 'in_arrears') && ln && ln.borrower === f.id)
           n += Math.max(0, ln.totalOwed || 0);
       }
     }
@@ -326,6 +326,31 @@
     return f.volumenBancaPendiente;
   };
 
+
+  // Concesiones (Ruben, 01-01-2027): sacrificio activo con funciones que
+  // ya existen —pagar toda la deuda de una (banca + jugadores) o
+  // desmovilizar una unidad valorada en oro—. Sin entregar recursos ni
+  // ceder ciudades: eso no existe en el juego. La reducción usa la misma
+  // lógica de la banca: ratio = sacrificio en oro / ingresos por turno
+  // valorados en oro; cada 1,0 de ratio baja un paso (0,05), sin pasar
+  // de la inflación actual. Además, al desaparecer la deuda, el ratio
+  // de banca de los turnos siguientes ya no presiona al alza.
+  HF.reducirInflacionConcesion = function (g, f, sacrificioOro) {
+    const cfg = HF.configInflacion;
+    const antes = inflacionDe(f);
+    if (!cfg || !cfg.enabled || !f) return { reduccion: 0, ratio: 0, inflacion: antes };
+    const sac = typeof sacrificioOro === 'number' && isFinite(sacrificioOro)
+      ? Math.max(0, sacrificioOro) : 0;
+    if (sac <= 0 || antes <= 0) return { reduccion: 0, ratio: 0, inflacion: antes };
+    const ingresos = HF.ingresosOroInflacion(g, f);
+    const ratio = ingresos > 0 ? sac / ingresos : 1;
+    const paso = cfg.pasoTurno != null ? cfg.pasoTurno : 0.05;
+    const reduccion = Math.min(antes, escalaDe(f) * paso * ratio);
+    f.inflacion = Math.max(0, antes - reduccion);
+    f.inflacionDeltaUltimo = -reduccion;
+    f.inflacionCausaUltima = { territorial: 0, banca: 0, concesion: -reduccion };
+    return { reduccion: reduccion, ratio: ratio, inflacion: f.inflacion };
+  };
 
   HF.actualizarI_t = function (f) {
     const cfg = HF.configInflacion;

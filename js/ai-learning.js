@@ -740,6 +740,7 @@
     else if (entry[0] === 12) r = HF.bankTrade(sim, entry[1], entry[2], entry[3], entry[4]);
     else if (entry[0] === 13) r = HF.deleteUnit(sim, entry[1]);
     else if (entry[0] === 14) r = HF.replayDiplomacy ? HF.replayDiplomacy(sim, entry) : { ok: true };
+    else if (entry[0] === 15) r = HF.pagarDeuda(sim, entry[1]);
     if (r && !r.ok) throw new Error(r.msg || 'acción no válida');
     return r;
   };

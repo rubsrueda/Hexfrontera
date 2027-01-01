@@ -570,6 +570,7 @@
           return HF.loan(g, ci);
         }
         if (action.k === 'delete') return HF.deleteUnit(g, action.ci);
+        if (action.k === 'pagarDeuda') return HF.pagarDeuda(g, action.ci);
         if (action.k === 'diplomacy' && HF.Diplomacy) {
           const d = HF.Diplomacy, seat = entry.seat - 1;
           let result;

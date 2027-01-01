@@ -420,7 +420,7 @@
         (canCargo ? ` <button class="loanbtn" id="cargoBtn">⛵ Enviar carga</button>` : '') +
         (canBridge ? ` <button class="loanbtn" id="bridgeBtn">🌉 ${HF.t('BRIDGE_BUILD')}</button>` : '') +
         (canUnbridge ? ` <button class="loanbtn" id="unbridgeBtn">💥 ${HF.t('BRIDGE_DEMOLISH')}</button>` : '') +
-        (myUnit ? ` <button class="loanbtn" id="delUnitBtn" style="background:#7f1d1d;color:#fff;border-color:#991b1b">🗑️ Eliminar unidad</button>` : '');
+        (myUnit ? ` <button class="loanbtn" id="delUnitBtn" style="background:#7f1d1d;color:#fff;border-color:#991b1b">🗑️ Desmovilizar unidad</button>` : '');
       const cb = q('#info #cargoBtn');
       if (cb) cb.onclick = e => { e.stopPropagation(); cargoModal(i); };
       const bb = q('#info #bankBtn');
@@ -447,7 +447,9 @@
       const r = HF.deleteUnit(g, ci);
       if (!r.ok) return;
       HF.sfx('click');
-      HF.toast('Unidad eliminada');
+      HF.toast(r.reduccion > 0
+        ? `Unidad desmovilizada (${r.valor} oro) · inflación −${Math.round(r.reduccion * 100)}%`
+        : 'Unidad desmovilizada');
       clearSel();
       renderInfo(ci);
       refresh();
@@ -461,6 +463,7 @@
       const comp = HF.provOf(g, f, c);
       const st = HF.stockFor(g, f, comp);
       const canLoan = !f.loan;
+      const deuda = HF.deudaTotal ? HF.deudaTotal(g, f) : 0;
       HF.modal(`<h3>🏦 Banca</h3>
         <div class="small">Producción: 💰${inc.gold} · 🌾${inc.food} · 🪵${inc.wood} por turno</div>
         <div class="card" style="margin:10px 0">
@@ -493,6 +496,7 @@
           <div id="bankHave" class="small">Tesorería de la capital: 💰${st.gold} · 🌾${st.food} · 🪵${st.wood}</div>
         </div>
         ${canLoan ? `<button id="bankLoan" class="loanbtn" style="width:100%">${costIcon('gold')} Solicitar empréstito</button>` : `<div class="dim small">Préstamo activo: ${f.loan.turns} turnos · ${f.loan.perTurn}/turno</div>`}
+        ${deuda > 0 ? `<button id="bankPayDebt" class="loanbtn" style="width:100%;margin-top:6px">💳 Pagar toda la deuda: ${deuda} oro</button>` : ''}
         <br><button id="bankClose" class="big" style="width:100%">Cerrar</button>`, m => {
         let giveRes = null, getRes = null;
         // Sin preselección: qué vender y cuánto lo descubre el jugador.
@@ -570,6 +574,22 @@
           if (!r.ok) { HF.sfx('error'); HF.toast(r.msg); return; }
           HF.sfx('good');
           HF.toast(`Empréstito: +${r.amount} oro · deuda ${r.perTurn}/turno`);
+          HF.closeModal();
+          refresh();
+          renderInfo(ci);
+        };
+        const payDebt = m.querySelector('#bankPayDebt');
+        if (payDebt) payDebt.onclick = () => {
+          const room = g.online && HF.online.room && HF.online.room();
+          if (g.online && Number(room && room.setup_json && room.setup_json.turns_version) === 5) {
+            HF.closeModal();
+            sendOnlineAction({ k: 'pagarDeuda', ci: ci });
+            return;
+          }
+          const r = HF.pagarDeuda(g, ci);
+          if (!r.ok) { HF.sfx('error'); HF.toast(r.msg); return; }
+          HF.sfx('good');
+          HF.toast(`Deuda pagada: −${r.total} oro · inflación −${Math.round(r.reduccion * 100)}%`);
           HF.closeModal();
           refresh();
           renderInfo(ci);

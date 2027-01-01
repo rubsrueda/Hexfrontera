@@ -2608,6 +2608,65 @@
     return r;
   };
 
+  // Concesión: pagar TODA la deuda de una —empréstito de capital (banca)
+  // y préstamos de jugadores (diplomáticos/de mercado, también en mora)—
+  // desde la tesorería de la capital. El sacrificio en oro baja la
+  // inflación con la lógica del ratio de banca (inflation.js). Tipo 15
+  // en el replayLog; en línea viaja como acción 'pagarDeuda'.
+  HF.deudaTotal = function (g, f) {
+    return HF.deudaVivaInflacion ? HF.deudaVivaInflacion(g, f) : 0;
+  };
+  HF.pagarDeuda = function (g, ci) {
+    const f = g.f[g.cur], c = g.cells[ci];
+    if (!f || !f.alive || g.over) return { ok: false, msg: 'Partida terminada' };
+    if (!c || c.o !== f.id || !c.cap || c.b !== B.CIUDAD) return { ok: false, msg: 'Solo en una ciudad capital' };
+    const total = HF.deudaTotal(g, f);
+    if (total <= 0) return { ok: false, msg: 'No tienes deuda' };
+    const comp = HF.provOf(g, f, c), s = stockOf(f, comp);
+    if (!s) return { ok: false, msg: 'La capital no tiene tesorería conectada' };
+    if ((s.gold || 0) < total) return { ok: false, msg: 'La capital no tiene oro suficiente: deuda ' + total };
+    if (f.human && !g.noReplay) snap(g);
+    s.gold -= total; syncTotals(f);
+    f.loan = null;
+    if (g.treaties && typeof g.treaties.values === 'function') {
+      for (const t of Array.from(g.treaties.values())) {
+        const ln = t && t.loanTerms;
+        if (!t || (t.status !== 'active' && t.status !== 'in_arrears') || !ln || ln.borrower !== f.id) continue;
+        const owed = Math.max(0, ln.totalOwed || 0);
+        const lender = g.f[ln.lender];
+        if (owed > 0 && lender) {
+          if (HF.Diplomacy && HF.Diplomacy._addGold) HF.Diplomacy._addGold(g, lender, owed);
+          else { lender.gold = (lender.gold || 0) + owed; }
+        }
+        ln.totalOwed = 0; ln.remainingTurns = 0;
+        if (HF.Diplomacy && HF.Diplomacy._closeLoan) HF.Diplomacy._closeLoan(g, t, 'paid');
+        else t.status = 'paid';
+      }
+    }
+    const conc = HF.reducirInflacionConcesion
+      ? HF.reducirInflacionConcesion(g, f, total) : { reduccion: 0 };
+    (g.bankOps = g.bankOps || []).push({ seat: f.id, kind: 'payDebt', turn: g.turn, amount: total });
+    if (f.human) ev(g, ci, 'Deuda pagada: −' + total + ' oro · inflación −' + Math.round(conc.reduccion * 100) + '%', 'good');
+    if (g.replayLog && !g.noReplay) g.replayLog.push([15, ci]);
+    HF.updateFog(g);
+    return { ok: true, total: total, reduccion: conc.reduccion, inflacion: f.inflacion || 0 };
+  };
+
+  // Valor en oro de una unidad para desmovilizar: coste base × rango,
+  // con comida/madera valoradas a precio de banca sin comisión.
+  HF.valorDesmovilizacion = function (g, f, u) {
+    if (!u || !HF.UNITS[u.type]) return 0;
+    const cost = HF.UNITS[u.type].cost || {};
+    const tier = Math.max(1, u.tier | 0 || 1);
+    let v = (cost.gold || 0) * tier;
+    for (const k of ['food', 'wood']) {
+      if (!cost[k]) continue;
+      const q = HF.bankQuote ? HF.bankQuote(g, f, k) : null;
+      v += cost[k] * tier * (q ? q.rate / (q.fee || 1) : 1);
+    }
+    return Math.round(v);
+  };
+
   // Eliminar una unidad propia. Antes la UI mutaba c.u directamente sin
   // registrarlo y la repetición se desincronizaba (V75E7: reclutar sobre
   // la casilla liberada fallaba al reconstruir). Tipo 13 en el replayLog.
@@ -2616,11 +2675,16 @@
     if (g.over) return { ok: false, msg: 'Partida terminada' };
     if (!c || !c.u || c.u.owner !== g.cur) return { ok: false, msg: 'No puedes eliminar esa unidad' };
     if (f.human && !g.noReplay) snap(g);
+    // Desmovilizar es concesión: la unidad sacrificada, valorada en oro,
+    // baja la inflación con la lógica del ratio de banca.
+    const valor = HF.valorDesmovilizacion(g, f, c.u);
     if (c.u.cargo) { const cargo = c.u.cargo; c.u = cargo; cargo.mv = 0; }
     else c.u = null;
+    const conc = HF.reducirInflacionConcesion
+      ? HF.reducirInflacionConcesion(g, f, valor) : { reduccion: 0 };
     if (g.replayLog && !g.noReplay) g.replayLog.push([13, ci]);
     HF.updateFog(g);
-    return { ok: true };
+    return { ok: true, valor: valor, reduccion: conc.reduccion, inflacion: f.inflacion || 0 };
   };
 
   // Banca de la capital: compra cualquier recurso pagando oro.

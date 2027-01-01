@@ -119,6 +119,7 @@
     else if (t[0] === 12) r = HF.bankTrade(g, t[1], t[2], t[3], t[4]); // qty = entregado
     else if (t[0] === 13) r = HF.deleteUnit(g, t[1]); // eliminar unidad propia
     else if (t[0] === 14) r = HF.replayDiplomacy(g, t); // diplomacia: tratados y mercado de préstamos
+    else if (t[0] === 15) r = HF.pagarDeuda(g, t[1]); // concesión: pagar toda la deuda
     if (r && !r.ok) throw new Error(r.msg || 'acción no válida');
     return r;
   };

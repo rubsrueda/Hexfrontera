@@ -328,5 +328,32 @@ function makeGame() {
     'sin capital no hay territorio protegido y el ratio territorial es infinito');
 }
 
+// --- Concesiones (Ruben, 01-01-2027): pagar deuda y desmovilizar ---
+{
+  // Ingresos valorados en oro = 70 (solo oro: el resto se valora a su
+  // precio de banca y suma otro tanto por recurso con producción).
+  const ingresos70 = { id: 0, tags: [1], inflacion: 0.30 };
+  const incomeOrig = HF.income;
+  HF.income = () => ({ gold: 49, food: 0, wood: 0 }); // bruto 70 tras multProd 0,7
+  // Sacrificio = ingresos (ratio 1) → baja un paso: 0,30 → 0,25.
+  const r1 = HF.reducirInflacionConcesion({}, ingresos70, 70);
+  ok(Math.abs(r1.reduccion - 0.05) < 1e-9 && Math.abs(ingresos70.inflacion - 0.25) < 1e-9,
+    `concesión ratio 1 baja 0,05 (${r1.reduccion})`);
+  // Sacrificio doble → baja el doble; nunca por debajo de 0.
+  const r2 = HF.reducirInflacionConcesion({}, ingresos70, 1400);
+  ok(ingresos70.inflacion === 0 && Math.abs(r2.reduccion - 0.25) < 1e-9,
+    'concesión grande elimina la inflación sin pasar de 0');
+  HF.income = incomeOrig;
+  // Deuda viva: empréstito + préstamo de jugador activo y en mora.
+  const g = { treaties: new Map([
+    ['a', { status: 'active', loanTerms: { borrower: 0, lender: 1, totalOwed: 50 } }],
+    ['b', { status: 'in_arrears', loanTerms: { borrower: 0, lender: 1, totalOwed: 30 } }],
+    ['c', { status: 'paid', loanTerms: { borrower: 0, lender: 1, totalOwed: 99 } }],
+  ]) };
+  const f = { id: 0, loan: { turns: 2, perTurn: 10 } };
+  ok(HF.deudaVivaInflacion(g, f) === 100,
+    `deuda viva = banca 20 + jugadores 50+30, pagada fuera (${HF.deudaVivaInflacion(g, f)})`);
+}
+
 if (fail) { console.error(`\n${fail} comprobaciones CON FALLOS`); process.exit(1); }
 console.log('\nInflación: todo OK');
