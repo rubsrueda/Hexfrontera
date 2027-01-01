@@ -36,7 +36,7 @@ const ASSETS = [
   { key: 'BAR', file: 'barco.png', embed: true },
   { key: 'build1', file: 'arbol.png', embed: false },
   { key: 'build2', file: 'camino.png', embed: true },
-  { key: 'build3', file: 'campamento.png', embed: true },
+  { key: 'build3', file: 'campamento.jpeg', embed: true },
   { key: 'build4', file: 'pueblo.png', embed: true },
   { key: 'build5', file: 'ciudad.png', embed: true },
   { key: 'build6', file: 'bastion.png', embed: true },
