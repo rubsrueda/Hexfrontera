@@ -65,22 +65,42 @@ ok(HF.redondeoProd(4.9) === 4 && HF.redondeoProd(4) === 4, 'redondeoProd = floor
   ok(eq(p, { gold: 5, food: 3, wood: 0 }), `producción con I=0.5 se parte y redondea a la baja (${JSON.stringify(p)})`);
   const p2 = HF.aplicarProduccion({ gold: 10 }, F(0.5));
   ok(eq(p2, { gold: 5 }) && !('food' in p2), `producción no inventa claves (${JSON.stringify(p2)})`);
-  ok(HF.multProd(F(5)) === 0.5, 'I_t se sanea al tope 0.50 (multProd = 0.5)');
+  ok(HF.multProd(F(5)) === 0.25, 'I_t se sanea al tope 0.75 (multProd = 0.25)');
   ok(HF.multCoste(F(NaN), 'unidades') === 1, 'I_t corrupto (NaN) no encarece nada');
 }
 
-// --- 6. Inercia de I_t ---
+// --- 6. Regla de Ruben (01-01-2027): dos ratios simétricos ±0,05 ---
 {
-  const f = { id: 0, inflacion: 0, metricaInflacion: { ratioInflacion: 0.5 } };
-  ok(HF.actualizarI_t(f) === 0.10, 'ratio 0.5 → I_t sube el máximo por turno (+0.10)');
-  f.metricaInflacion.ratioInflacion = 0.07;
-  ok(HF.actualizarI_t(f) === 0.10, 'ratio en banda muerta (0.05-0.10) → I_t no se mueve');
-  f.metricaInflacion.ratioInflacion = 0;
-  ok(Math.abs(HF.actualizarI_t(f) - 0.075) < 1e-9, 'ratio 0 → I_t baja kBaja·bandaBaja (−0.025)');
-  f.inflacion = 0.49; f.metricaInflacion.ratioInflacion = 1;
-  ok(HF.actualizarI_t(f) === 0.50, 'I_t no pasa del tope 0.50');
-  f.inflacion = 0.01; f.metricaInflacion.ratioInflacion = 0;
-  ok(HF.actualizarI_t(f) === 0, 'I_t no baja de 0');
+  const mk = (rT, rB, I) => ({ id: 0, inflacion: I || 0,
+    metricaInflacion: { ratioTerritorial: rT, ratioBanca: rB } });
+  // Ambos ratios altos el mismo turno: se suman (+0,10).
+  ok(Math.abs(HF.actualizarI_t(mk(2, 2, 0)) - 0.10) < 1e-9,
+    'territorio y banca >1,25 el mismo turno: +0,10');
+  // Expandirse sin banca: +0,05 territorial y −0,05 banca se compensan.
+  ok(HF.actualizarI_t(mk(2, 0, 0.2)) === 0.2,
+    'expandirse sin usar banca: estabilidad (0,2)');
+  // Banca sin expandirse: también se compensa.
+  ok(HF.actualizarI_t(mk(0, 2, 0.2)) === 0.2,
+    'usar banca con territorio gestionado: estabilidad (0,2)');
+  // Ambos gestionados: baja tanto como sube (−0,10).
+  ok(Math.abs(HF.actualizarI_t(mk(0, 0, 0.2)) - 0.10) < 1e-9,
+    'ambos ratios <1: −0,10 (simetría)');
+  // Banda 1–1,25: sin cambio por ese ratio.
+  ok(HF.actualizarI_t(mk(1.25, 1, 0.2)) === 0.2,
+    'ratios en banda 1–1,25: sin cambio');
+  ok(Math.abs(HF.actualizarI_t(mk(1.26, 1, 0.2)) - 0.25) < 1e-9,
+    'ratio 1,26 supera 1,25: +0,05');
+  // Ejemplo de Ruben: ingresos 70 oro, obtiene 100 por cambios.
+  ok(Math.abs(HF.pasoRatioInflacion(100 / 70) - 0.05) < 1e-9,
+    'ejemplo Ruben: 100/70 = 1,43 > 1,25 → +0,05 por banca');
+  // Topes.
+  ok(HF.actualizarI_t(mk(9, 9, 0.74)) === 0.75, 'I_t no pasa del tope 0.75');
+  ok(HF.actualizarI_t(mk(0, 0, 0.01)) === 0, 'I_t no baja de 0');
+  // Tendencia y causa quedan registradas para el jugador.
+  const f = mk(2, 0, 0.2); HF.actualizarI_t(f);
+  ok(f.inflacionDeltaUltimo === 0 && f.inflacionCausaUltima.territorial === 0.05 &&
+     f.inflacionCausaUltima.banca === -0.05,
+    'tendencia y causa por ratio quedan en la facción');
 }
 
 // --- 7. Métrica: emisores, cobertura y ratio = |P∖C| / |P| ---
@@ -120,7 +140,8 @@ ok(HF.redondeoProd(4.9) === 4 && HF.redondeoProd(4) === 4, 'redondeoProd = floor
 
   cells = base(); cells[0].cap = 0;
   m = HF.calcularMetricaInflacion({ cells }, { id: 0 });
-  ok(m.totalCasillas === 0 && m.ratioInflacion === 0, 'sin capital propia no hay presión inflacionaria');
+  ok(m.ciudadesGestionadas === 0 && m.ciudadesSinGestionar === 1 && m.ratioTerritorial === Infinity,
+    'sin capital: 0 gestionadas, ratio territorial infinito');
 }
 
 // --- 8. Pipeline central: buildCost / unitCost / unitUpkeep / income ---
@@ -180,10 +201,13 @@ function makeGame() {
   g.cells[cells[4]].reconversionRestante = 2;
   logs.length = 0;
   g.turn = 2;
+  f.inflacion = 0.2;
   HF.startTurn(g, f);
-  ok(f.metricaInflacion && f.metricaInflacion.ratioInflacion > 0.10,
-    `startTurn mide la métrica (ratio ${f.metricaInflacion && f.metricaInflacion.ratioInflacion})`);
-  ok(f.inflacion > 0, `startTurn actualiza I_t (I=${f.inflacion})`);
+  ok(f.metricaInflacion && f.metricaInflacion.ratioTerritorial === 0 &&
+     f.metricaInflacion.ratioBanca === 0,
+    `startTurn mide los ratios (terr ${f.metricaInflacion && f.metricaInflacion.ratioTerritorial}, banca ${f.metricaInflacion && f.metricaInflacion.ratioBanca})`);
+  ok(Math.abs(f.inflacion - 0.10) < 1e-9,
+    `startTurn actualiza I_t: gestionado y sin banca baja 0,10 (I=${f.inflacion})`);
   ok(g.cells[cells[4]].reconversionRestante === 1, 'la reconversión descuenta 1 por turno');
   ok(!logs.some(l => l.includes('[inflacion]')), 'startTurn no escupe logs de inflación');
 
@@ -209,55 +233,30 @@ function makeGame() {
     `inflacion se guarda y se restaura por facción (${saved.f[0].inflacion}/${saved.f[1].inflacion})`);
 }
 
-// --- 11. Banca → inflación (30-12-2026) ---
-// presionBanca = V/(V+250); ΔI_banca = 0.10·presionBanca, sumado al
-// término territorial antes del clamp ±0.10. Gestionar ciudades/caminos
-// (ratio 0 → −0.025) compensa operaciones moderadas; vender en masa sube.
+// --- 11. Ratio de banca: deuda viva + oro obtenido / ingresos en oro ---
 {
-  const mk = (ratio, I) => ({ id: 0, inflacion: I || 0, metricaInflacion: { ratioInflacion: ratio } });
-  // Sin banca ni expansión (ratio en banda muerta): I se mantiene.
-  let f = mk(0.07, 0.2);
-  ok(HF.actualizarI_t(f) === 0.2 && f.volumenBancaUltimo === 0,
-    'sin banca y ratio en banda: I se mantiene');
-  // Territorio gestionado sin banca: baja.
-  f = mk(0, 0.2);
-  ok(Math.abs(HF.actualizarI_t(f) - 0.175) < 1e-9,
-    'territorio gestionado (ratio 0) baja I (−0.025)');
-  // Venta en masa con territorio gestionado: sube pese a la gestión.
-  f = mk(0, 0);
-  HF.registrarVolumenBanca(f, 300);
-  const iMasa = HF.actualizarI_t(f);
-  ok(iMasa > 0.02 && f.volumenBancaPendiente === 0 && f.volumenBancaUltimo === 300,
-    `vender 300 en equivalente-oro sube I pese a gestionar (I=${iMasa.toFixed(4)})`);
-  ok(Math.abs(iMasa - (0.10 * 300 / 550 - 0.025)) < 1e-9,
-    'fórmula exacta: 0.10·V/(V+250) − 0.025 con V=300');
-  // Operación moderada compensada por la gestión: no sube.
-  f = mk(0, 0.1);
-  HF.registrarVolumenBanca(f, 50); // empréstito de capital
-  ok(HF.actualizarI_t(f) < 0.1,
-    'empréstito de 50 con territorio gestionado no sube I (compensado)');
-  // Proporcional y saturante: más volumen, más presión, con rendimientos
-  // decrecientes; y el clamp ±0.10 sigue mandando.
-  const presion = V => { const x = mk(0.07, 0); HF.registrarVolumenBanca(x, V); return HF.actualizarI_t(x); };
-  ok(presion(100) > presion(50) && presion(1000) > presion(300),
-    'la presión crece con el volumen cambiado');
-  ok(presion(100000) <= 0.10 + 1e-9, 'la banca sola nunca pasa de kBanca=0.10 por turno');
-  f = mk(1, 0); HF.registrarVolumenBanca(f, 100000);
-  ok(HF.actualizarI_t(f) === 0.10, 'expansión loca + banca en masa: clamp +0.10 manda');
-  // Acumulación de varias operaciones del turno y consumo único.
-  f = mk(0.07, 0);
+  const mk = (rT, rB, I) => ({ id: 0, inflacion: I || 0,
+    metricaInflacion: { ratioTerritorial: rT, ratioBanca: rB } });
+  // El oro obtenido pendiente se consume una sola vez.
+  let f = mk(1, 1, 0.2);
   HF.registrarVolumenBanca(f, 40); HF.registrarVolumenBanca(f, 60);
-  ok(f.volumenBancaPendiente === 100, 'el volumen del turno se acumula entre operaciones');
+  ok(f.volumenBancaPendiente === 100, 'el oro obtenido del turno se acumula entre operaciones');
   HF.actualizarI_t(f);
-  const iTras = f.inflacion;
-  ok(HF.actualizarI_t(f) === iTras, 'el volumen se consume una sola vez (no se recobra)');
+  ok(f.volumenBancaPendiente === 0 && f.volumenBancaUltimo === 100,
+    'el oro obtenido se consume una sola vez (no se recobra)');
   // Con enabled=false no se acumula (paridad).
   HF.configInflacion.enabled = false;
-  f = mk(0.07, 0); HF.registrarVolumenBanca(f, 300);
-  ok(!f.volumenBancaPendiente, 'con enabled=false la banca no acumula presión');
+  f = mk(1, 1, 0); HF.registrarVolumenBanca(f, 300);
+  ok(!f.volumenBancaPendiente, 'con enabled=false la banca no acumula');
   HF.configInflacion.enabled = true;
+  // Deuda viva: empréstito de capital + préstamo diplomático.
+  const g = { cells: [], treaties: new Map([[7,
+    { status: 'active', loanTerms: { borrower: 0, totalOwed: 130 } }]]) };
+  const fd = { id: 0, loan: { turns: 2, perTurn: 10 } };
+  ok(HF.deudaVivaInflacion(g, fd) === 150,
+    'deuda viva = cuotas capital (20) + totalOwed diplomático (130)');
 }
-// Integración con el motor: bankTrade y empréstito registran volumen, y
+ // Integración con el motor: bankTrade y empréstito registran volumen, y
 // el pendiente sobrevive a guardar/cargar.
 {
   const { g, cells } = makeGame();
@@ -324,8 +323,9 @@ function makeGame() {
   const cob3 = HF.coberturaInflacion(g, f);
   const m3 = HF.calcularMetricaInflacion(g, f);
   ok(cob3.emisores.length === 0 && cob3.cubiertas.length === 0 &&
-     cob3.sinCubrir.length === cob3.totalCasillas && m3.ratioInflacion === 0,
-    'sin capital no hay territorio protegido y la métrica sigue a cero');
+     cob3.sinCubrir.length === cob3.totalCasillas &&
+     m3.ciudadesGestionadas === 0 && m3.ratioTerritorial === Infinity,
+    'sin capital no hay territorio protegido y el ratio territorial es infinito');
 }
 
 if (fail) { console.error(`\n${fail} comprobaciones CON FALLOS`); process.exit(1); }

@@ -1300,6 +1300,7 @@
       if (!lender || !borrower) return null;
       if (!HF.Diplomacy._takeGold(g, lender, amount)) return null;
       HF.Diplomacy._addGold(g, borrower, amount);
+      if (HF.registrarVolumenBanca) HF.registrarVolumenBanca(borrower, amount);
       const t = {
         id: g.nextTreatyId++,
         type: TT.LOAN,
@@ -1367,6 +1368,7 @@
         ln.totalOwed = Math.round(ln.principal * (1 + ln.interestRate * ln.remainingTurns));
         if (!HF.Diplomacy._takeGold(g, lender, ln.principal)) return false;
         HF.Diplomacy._addGold(g, borrower, ln.principal);
+        if (HF.registrarVolumenBanca) HF.registrarVolumenBanca(borrower, ln.principal);
         ln.principalTransferred = true;
         if (typeof HF.toast === 'function' && !g.noReplay && (lender.human || borrower.human)) {
           HF.toast('💰 Préstamo de ' + ln.principal + ' oro: ' + lender.name + ' → ' + borrower.name, 2800);

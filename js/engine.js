@@ -5,11 +5,10 @@
       enabled: true,
       reconversionTurnosBase: 3,
       maxInflacion: 0.75,
-      maxDeltaTurno: 0.15,
-      bandaBaja: 0.05,
-      bandaAlta: 0.10,
-      kSube: 1.0,
-      kBaja: 0.5,
+      pasoTurno: 0.05,
+      umbralSube: 1.25,
+      umbralBaja: 1,
+      maxDeltaTurno: 0.10,
       logConsolaDev: false,
       pesos: { edificios: 1.0, caminos: 0.5, unidades: 1.0, mantenimiento: 1.0, produccion: 1.0 }
     };
@@ -1453,7 +1452,10 @@
           casillasEnInflacion: m.casillasEnInflacion,
           ratioInflacion: m.ratioInflacion,
           volumenBanca: m.volumenBanca || 0,
-          presionBanca: m.presionBanca || 0,
+          ratioTerritorial: m.ratioTerritorial,
+          ratioBanca: m.ratioBanca,
+          deudaViva: m.deudaViva || 0,
+          ingresosOro: m.ingresosOro || 0,
           inflacion: I
         });
       }
@@ -2656,7 +2658,8 @@
     HF.updateFog(g);
     if (g.replayLog && !g.noReplay) g.replayLog.push([10, target, qty, ci]);
     (g.bankOps = g.bankOps || []).push({ seat: f.id, kind: 'bank', turn: g.turn, give: 'gold', get: target, qty: cost, getQty: qty });
-    registrarBanca(f, cost);
+    // Gastar oro en recursos no suma al ratio de banca: solo cuenta el
+    // oro OBTENIDO (regla de Ruben 01-01-2027).
     return { ok: true, cost: cost, exact: exact, qty: qty, target: target, rate: q.rate };
   };
 
@@ -2707,10 +2710,9 @@
     HF.updateFog(g);
     if (g.replayLog && !g.noReplay) g.replayLog.push([12, ci, give, get, qty]);
     (g.bankOps = g.bankOps || []).push({ seat: f.id, kind: 'bank', turn: g.turn, give: give, get: get, qty: qty, getQty: q.getQty });
-    // Equivalente-oro de la operación: la pata en oro si la hay; en
-    // recurso→recurso, el valor en oro de lo entregado. Una sola pata:
-    // contar ambas duplicaría el volumen.
-    registrarBanca(f, give === 'gold' ? qty : get === 'gold' ? q.getQty : qty * q.qGive.rate);
+    // Solo el oro obtenido suma al ratio de banca: recurso→oro suma lo
+    // recibido; oro→recurso y recurso→recurso no obtienen oro.
+    registrarBanca(f, get === 'gold' ? q.getQty : 0);
     return { ok: true, qty: qty, give: give, get: get, getQty: q.getQty, target: get };
   };
   // Semántica antigua solo para repeticiones [11] ya grabadas:
@@ -2735,7 +2737,7 @@
     stock.gold = (stock.gold || 0) + oroObtenido - oroNecesario;
     stock[get] = (stock[get] || 0) + qty;
     syncTotals(f);
-    registrarBanca(f, oroObtenido);
+    registrarBanca(f, Math.max(0, oroObtenido - oroNecesario));
     HF.updateFog(g);
     return { ok: true, qty: qty, target: get, giveNeeded: giveNeeded };
   };

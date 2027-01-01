@@ -15,26 +15,22 @@
   HF.configInflacion = {
     enabled: true,                 // Fase 3 completada: activación controlada
     reconversionTurnosBase: 3,     // Turnos iniciales de reconversión tras absorber
-    maxInflacion: 0.50,            // Tope global (50%; era 75%, reducido 31-12-2026: en simulación I vivía en el tope desde T11)
-    maxDeltaTurno: 0.10,           // Variación máxima por turno (±0.10; era ±0.15)
-    bandaBaja: 0.05,               // Umbral inferior para descenso
-    bandaAlta: 0.10,               // Umbral superior para subida
-    kSube: 0.7,                    // Velocidad de subida (era 1.0)
-    kBaja: 0.5,                    // Velocidad de descenso
-    // Banca → inflación (decisión de Ruben, 30-12-2026): cambiar recursos
-    // en la banca o tomar el empréstito de capital alimenta la presión
-    // inflacionaria en proporción al volumen en equivalente-oro del turno.
-    //   presionBanca = V / (V + bancaVolumenRef)        (0..1, saturante)
-    //   ΔI_banca     = kBanca · presionBanca
-    // ΔI_banca se SUMA al ΔI territorial antes del clamp ±maxDeltaTurno:
-    // vender madera en masa para crecer encarece la economía, y gestionar
-    // ciudades/caminos (ratio bajo → término territorial negativo, hasta
-    // −0.025/turno) compensa operaciones moderadas. Ejemplos con V en oro:
-    // empréstito 50 → +0.017; venta de 100 → +0.029; venta de 300 → +0.055
-    // (antes del término territorial y del clamp). Sin banca, ΔI_banca = 0.
-    kBanca: 0.10,                  // Peso máximo de la banca en ΔI por turno
-    bancaVolumenRef: 250,          // Volumen (oro) que da presionBanca = 0.5
-    logConsolaDev: false,          // Log por turno solo en depuración explícita
+    // Rediseño de Ruben (01-01-2027), sustituye el recorte v265: dos
+    // ratios simétricos, cada uno mueve I ±0,05/turno y se suman solo si
+    // ocurren el mismo turno. Tope 0,75: llegar ahí es ignorar las
+    // señales; gestionando, baja tanto como sube.
+    //   TERRITORIO: ratio = ciudades sin gestionar / ciudades gestionadas
+    //     (gestionada = emisora: comunicada por ruta vial a la capital y
+    //     sin reconversión; sin gestionar = el resto de ciudades propias)
+    //   BANCA: ratio = (deuda viva + oro obtenido por cambios/préstamos
+    //     este turno) / ingresos totales por turno valorados en oro
+    //   ratio > 1,25 → +0,05 · ratio < 1 → −0,05 · entre 1 y 1,25 → 0
+    maxInflacion: 0.75,
+    pasoTurno: 0.05,
+    umbralSube: 1.25,
+    umbralBaja: 1,
+    maxDeltaTurno: 0.10,           // suma de las dos presiones (para logs)
+    logConsolaDev: false,
     pesos: {
       edificios: 1.0,
       caminos: 0.5,
@@ -182,25 +178,93 @@
     return out;
   };
 
+
+  // Deuda viva en oro: empréstito de capital (cuotas restantes) +
+  // préstamos diplomáticos/de mercado donde la facción es prestataria
+  // (totalOwed). Es el primer término del ratio de banca.
+  HF.deudaVivaInflacion = function (g, f) {
+    if (!f) return 0;
+    let n = 0;
+    if (f.loan && f.loan.turns > 0) n += f.loan.turns * (f.loan.perTurn || 0);
+    if (g && g.treaties && typeof g.treaties.values === 'function') {
+      for (const t of g.treaties.values()) {
+        const ln = t && t.loanTerms;
+        if (t && t.status === 'active' && ln && ln.borrower === f.id)
+          n += Math.max(0, ln.totalOwed || 0);
+      }
+    }
+    return n;
+  };
+
+  // Ingresos totales por turno valorados en oro: cada recurso se valora
+  // a su precio de banca sin comisión (producción de oro / producción
+  // del recurso). Se usa el ingreso bruto (antes del multiplicador de
+  // producción de la propia inflación) para que el denominador no se
+  // encoja al subir I y el ratio no se retroalimente.
+  HF.ingresosOroInflacion = function (g, f) {
+    if (!g || !f || typeof HF.income !== 'function' || !Array.isArray(f.tags)) return 0;
+    let inc;
+    try { inc = HF.income(g, f, null) || {}; } catch (e) { return 0; }
+    const m = HF.multProd ? HF.multProd(f) : 1;
+    const gross = k => {
+      const v = Math.max(0, +inc[k] || 0);
+      return m > 0 ? v / m : v;
+    };
+    const gold = gross('gold'), food = gross('food'), wood = gross('wood');
+    let total = gold;
+    if (food > 0 && gold > 0) total += food * (gold / food);
+    if (wood > 0 && gold > 0) total += wood * (gold / wood);
+    return total;
+  };
+
+  // Paso simétrico de un ratio (regla de Ruben): >1,25 sube, <1 baja.
+  HF.pasoRatioInflacion = function (ratio) {
+    const cfg = HF.configInflacion || {};
+    const paso = cfg.pasoTurno != null ? cfg.pasoTurno : 0.05;
+    const sube = cfg.umbralSube != null ? cfg.umbralSube : 1.25;
+    const baja = cfg.umbralBaja != null ? cfg.umbralBaja : 1;
+    if (typeof ratio !== 'number' || isNaN(ratio)) return 0;
+    if (ratio > sube) return paso;
+    if (ratio < baja) return -paso;
+    return 0;
+  };
+
   HF.calcularMetricaInflacion = function (g, f) {
     const out = {
       emisoresValidos: 0,
       totalCasillas: 0,
       casillasCubiertasPropias: 0,
       casillasEnInflacion: 0,
-      ratioInflacion: 0
+      ratioInflacion: 0,
+      ciudadesGestionadas: 0,
+      ciudadesSinGestionar: 0,
+      ratioTerritorial: 0,
+      deudaViva: 0,
+      oroObtenidoBanca: 0,
+      ingresosOro: 0,
+      ratioBanca: 0
     };
     if (!g || !g.cells || !f) return out;
     const cob = HF.coberturaInflacion(g, f);
-    // Sin capital propia no hay presión (caso no cubierto por la spec):
-    // la métrica sigue devolviendo ceros aunque el detalle pinte todo
-    // el territorio sin cubrir.
-    if (cob.capital < 0) return out;
     out.emisoresValidos = cob.emisores.length;
     out.totalCasillas = cob.totalCasillas;
     out.casillasCubiertasPropias = cob.cubiertas.length;
     out.casillasEnInflacion = cob.sinCubrir.length;
     out.ratioInflacion = cob.totalCasillas > 0 ? cob.sinCubrir.length / cob.totalCasillas : 0;
+    out.ciudadesGestionadas = cob.emisores.length;
+    out.ciudadesSinGestionar = cob.ciudadesNoEmisoras.length;
+    out.ratioTerritorial = out.ciudadesGestionadas > 0
+      ? out.ciudadesSinGestionar / out.ciudadesGestionadas
+      : (out.ciudadesSinGestionar > 0 ? Infinity : 0);
+    out.deudaViva = HF.deudaVivaInflacion(g, f);
+    const pendiente = typeof f.volumenBancaPendiente === 'number' && isFinite(f.volumenBancaPendiente)
+      ? Math.max(0, f.volumenBancaPendiente) : 0;
+    out.oroObtenidoBanca = pendiente;
+    out.ingresosOro = HF.ingresosOroInflacion(g, f);
+    const numerador = out.deudaViva + pendiente;
+    out.ratioBanca = out.ingresosOro > 0
+      ? numerador / out.ingresosOro
+      : (numerador > 0 ? Infinity : 0);
     return out;
   };
 
@@ -237,7 +301,7 @@
   // general no se toca: sin estos campos, todo es como siempre.
   const capDe = f => {
     const cfg = HF.configInflacion;
-    const base = cfg && cfg.maxInflacion != null ? cfg.maxInflacion : 0.50;
+    const base = cfg && cfg.maxInflacion != null ? cfg.maxInflacion : 0.75;
     return f && typeof f.inflCap === 'number' && isFinite(f.inflCap) ? Math.min(base, Math.max(0, f.inflCap)) : base;
   };
   const escalaDe = f => f && typeof f.inflScale === 'number' && isFinite(f.inflScale)
@@ -247,7 +311,7 @@
     return Math.max(0, Math.min(capDe(f), I));
   };
 
-  // Acumula el volumen de banca del turno en equivalente-oro. Lo llaman
+  // Acumula el ORO OBTENIDO en banca este turno (cambios recurso→oro y principal de préstamos; gastar oro en recursos no suma). Lo llaman
   // bankTrade/bankExchange/bankTradeLegacy y el empréstito de capital al
   // ejecutarse (también en repetición: las acciones [5]/[10]/[11]/[12] se
   // reaplican y acumulan lo mismo, así I_t se reconstruye exacto). El
@@ -262,27 +326,32 @@
     return f.volumenBancaPendiente;
   };
 
+
   HF.actualizarI_t = function (f) {
     const cfg = HF.configInflacion;
     if (!cfg || !cfg.enabled || !f) return inflacionDe(f);
-    const rRaw = f.metricaInflacion && f.metricaInflacion.ratioInflacion;
-    const r = typeof rRaw === 'number' && isFinite(rRaw) ? Math.max(0, Math.min(1, rRaw)) : 0;
-    let d = escalaDe(f) * cfg.kSube * Math.max(0, r - cfg.bandaAlta) - cfg.kBaja * Math.max(0, cfg.bandaBaja - r);
-    // Presión de banca del turno anterior, consumida una sola vez aquí.
-    const V = typeof f.volumenBancaPendiente === 'number' && isFinite(f.volumenBancaPendiente)
+    const m = f.metricaInflacion || {};
+    // Oro obtenido en banca este turno: se consume una sola vez aquí.
+    // La métrica ya lo incluyó en ratioBanca; si no hay métrica (tests
+    // antiguos), el pendiente se consume igual para no recobrarlo.
+    const oro = typeof f.volumenBancaPendiente === 'number' && isFinite(f.volumenBancaPendiente)
       ? Math.max(0, f.volumenBancaPendiente) : 0;
-    const presionBanca = V > 0 ? V / (V + cfg.bancaVolumenRef) : 0;
-    d += escalaDe(f) * cfg.kBanca * presionBanca;
     f.volumenBancaPendiente = 0;
-    f.volumenBancaUltimo = V;
-    f.presionBancaUltima = presionBanca;
-    if (f.metricaInflacion) {
-      f.metricaInflacion.volumenBanca = V;
-      f.metricaInflacion.presionBanca = presionBanca;
-    }
-    d = Math.max(-cfg.maxDeltaTurno, Math.min(cfg.maxDeltaTurno, d));
-    const I = Math.max(0, Math.min(capDe(f), inflacionDe(f) + d));
+    f.volumenBancaUltimo = oro;
+    const dTerr = HF.pasoRatioInflacion(m.ratioTerritorial);
+    const dBanca = HF.pasoRatioInflacion(m.ratioBanca);
+    const d = escalaDe(f) * (dTerr + dBanca);
+    const antes = inflacionDe(f);
+    const I = Math.max(0, Math.min(capDe(f), antes + d));
     f.inflacion = I;
+    f.inflacionDeltaUltimo = I - antes;
+    f.inflacionCausaUltima = { territorial: escalaDe(f) * dTerr, banca: escalaDe(f) * dBanca };
+    if (f.metricaInflacion) {
+      f.metricaInflacion.volumenBanca = oro;
+      f.metricaInflacion.deltaTerritorial = f.inflacionCausaUltima.territorial;
+      f.metricaInflacion.deltaBanca = f.inflacionCausaUltima.banca;
+      f.metricaInflacion.deltaTotal = f.inflacionDeltaUltimo;
+    }
     return I;
   };
 

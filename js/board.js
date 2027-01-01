@@ -1912,6 +1912,26 @@
         [null, '#f5b942', en ? 'Issuing city' : 'Ciudad emisora'],
         [null, 'rgba(190,198,210,.95)', en ? 'Non-issuing city' : 'Ciudad no emisora']
       ];
+      // Dato de inflación para el jugador (Ruben 01-01-2027): estado,
+      // tendencia y los dos ratios que la mueven, en la leyenda que ya
+      // existe. Sin instrucciones: solo el dato y su causa.
+      const fMe = g.f[me];
+      if (fMe && HF.calcularMetricaInflacion) {
+        const mI = HF.calcularMetricaInflacion(g, fMe);
+        const fmtR = r => !isFinite(r) ? '∞' : r.toFixed(2);
+        const dI = fMe.inflacionDeltaUltimo || 0;
+        const flecha = dI > 0.0001 ? ' ↑' : dI < -0.0001 ? ' ↓' : ' →';
+        const causa = fMe.inflacionCausaUltima || {};
+        const signo = v => v > 0.0001 ? '+' : v < -0.0001 ? '−' : '·';
+        rows.push([null, '#ffe096',
+          (en ? 'Inflation ' : 'Inflación ') + Math.round((fMe.inflacion || 0) * 100) + '%' + flecha]);
+        rows.push([null, 'rgba(244,239,234,.85)',
+          (en ? 'Territory ' : 'Territorio ') + fmtR(mI.ratioTerritorial) +
+          ' (' + mI.ciudadesSinGestionar + '/' + mI.ciudadesGestionadas + ') ' + signo(causa.territorial || 0)]);
+        rows.push([null, 'rgba(244,239,234,.85)',
+          (en ? 'Bank ' : 'Banca ') + fmtR(mI.ratioBanca) +
+          ' (' + Math.round(mI.deudaViva + mI.oroObtenidoBanca) + '/' + Math.round(mI.ingresosOro) + ') ' + signo(causa.banca || 0)]);
+      }
       ctx.save();
       ctx.font = '700 11px "Plus Jakarta Sans", sans-serif';
       const tw = Math.max(...rows.map(r => ctx.measureText(r[2]).width));
