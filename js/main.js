@@ -149,6 +149,25 @@
 
     const hash = location.hash || '';
 
+    // Invitación a sala multijugador (QR en la mesa): federati.org/?sala=ABCDE
+    // Abrirla entra directamente en la sala, sin pasar por el tutorial.
+    const salaMatch = /[?&]sala=([A-Za-z0-9]{4,5})/.exec(String(location.search || ''));
+    const salaCode = salaMatch ? salaMatch[1].toUpperCase() : '';
+    if (/^[A-Z0-9]{4,5}$/.test(salaCode)) {
+      dropBootSplash();
+      HF.toast('Entrando en la sala ' + salaCode + '…', 1600);
+      // Limpia el parámetro: recargar no debe reintentar la entrada.
+      try { history.replaceState(null, '', location.pathname); } catch (e) { }
+      Promise.resolve(HF.online && HF.online.join(salaCode))
+        .then(r => {
+          HF.go('online');
+          if (!r || !r.ok) HF.toast((r && r.msg) || 'No se pudo entrar en la sala', 3400);
+          else HF.sfx('good');
+        })
+        .catch(() => { HF.go('online'); HF.toast('No se pudo entrar en la sala', 3400); });
+      return;
+    }
+
     // Enlace simétrico de partida: ?p=X9K2A repetición, ?p=X9K2A&jugar=1
     // mapa desde cero (también ?r=X9K2A&jugar=1). Mismo código base.
     const partida = HF.links && HF.links.partidaFromUrl ? HF.links.partidaFromUrl() : null;

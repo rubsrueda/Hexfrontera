@@ -142,6 +142,8 @@
   const api = {
     session: getSession,
     code: () => (getSession() || {}).room_code || '',
+    // Enlace de invitación (el QR apunta aquí): abrirlo entra en la sala.
+    joinLink: code => 'https://federati.org/?sala=' + encodeURIComponent(String(code || '').toUpperCase()),
     playerId: pid,
     seat: () => {
       const s = getSession(), r = lastRoom;
@@ -1030,9 +1032,14 @@
       const fogTxt = su && su.fog ? ` · ${({ FULL: 'niebla completa', EXPLORED: 'niebla explorada', NONE: 'sin niebla' })[su.fog] || ''}` : '';
       const roomCards = `<div class="card">
         <div class="row"><div class="grow"><div class="dim small">Sala</div><b style="font-size:22px;letter-spacing:3px">${HF.esc(roomCodeTxt)}</b></div>
-        <button id="scCopy" style="min-height:36px">Copiar</button></div>
+        <button id="scCopy" style="min-height:36px">Copiar</button><button id="scCopyLink" style="min-height:36px">Copiar enlace</button></div>
         <div class="dim small">${status}${room && room.status === 'ACTIVE' ? ' · Turno ' + room.current_turn : ''}${suTxt}${biTxt}${fogTxt}${su && su.seed ? ' · semilla ' + su.seed : ''}</div>
         ${room && room.status === 'WAITING' && su && su.quick_match ? '<p class="small" role="status">Estamos esperando rival en esta sala pública. Mantén esta pantalla abierta.</p>' : ''}
+        ${room && room.status === 'WAITING' && HF.qrSvg ? `<div style="display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:10px">
+          ${HF.qrSvg(api.joinLink(roomCodeTxt), 176)}
+          <div class="small" style="text-align:center">📷 Escanea con otro teléfono para entrar en segundos</div>
+          <div class="dim small" style="word-break:break-all;text-align:center">${HF.esc(api.joinLink(roomCodeTxt))}</div>
+        </div>` : ''}
       </div>
       <div class="card"><b>Jugadores (${ps.length}/${room ? room.max_players : 4})</b>${rows}${bank}</div>
       ${ps.length < 2 ? `<p class="dim small">Comparte el código con otro jugador. Cada pestaña o ventana cuenta como un jugador distinto.</p>` : ''}
@@ -1151,16 +1158,16 @@
         if (!bots.ok) return msg(bots.msg);
         HF.sfx('good'); startWatch(); render(bots.room);
       };
-      if (q('#scCopy')) q('#scCopy').onclick = () => {
-        const code = room ? room.room_code : s.room_code;
-        const btn = q('#scCopy');
+      const wireCopy = (sel, text, label) => { if (!q(sel)) return; q(sel).onclick = () => {
+        const code = text;
+        const btn = q(sel);
         let copied = false;
         const showCopied = () => {
           copied = true;
           if (btn) { btn.textContent = '✓ Copiado'; btn.classList.add('pri'); }
-          msg('Código copiado: ' + code);
-          HF.toast('Código copiado: ' + code);
-          setTimeout(() => { if (btn && el.isConnected) { btn.textContent = 'Copiar'; btn.classList.remove('pri'); } }, 1800);
+          msg(label + ' copiado: ' + code);
+          HF.toast(label + ' copiado: ' + code);
+          setTimeout(() => { if (btn && el.isConnected) { btn.textContent = label === 'Enlace' ? 'Copiar enlace' : 'Copiar'; btn.classList.remove('pri'); } }, 1800);
         };
         const fallback = () => {
           const ta = document.createElement('textarea');
@@ -1172,10 +1179,10 @@
           ta.select();
           try {
             if (document.execCommand('copy')) showCopied();
-            else { msg('No se pudo copiar automáticamente. Código: ' + code); HF.toast('Código: ' + code); }
+            else { msg('No se pudo copiar automáticamente. ' + label + ': ' + code); HF.toast(label + ': ' + code); }
           } catch (e) {
-            msg('No se pudo copiar automáticamente. Código: ' + code);
-            HF.toast('Código: ' + code);
+            msg('No se pudo copiar automáticamente. ' + label + ': ' + code);
+            HF.toast(label + ': ' + code);
           } finally { ta.remove(); }
         };
         try {
@@ -1183,7 +1190,9 @@
             navigator.clipboard.writeText(code).then(showCopied).catch(fallback);
           } else fallback();
         } catch (e) { fallback(); }
-      };
+      }; };
+      wireCopy('#scCopy', room ? room.room_code : (s ? s.room_code : ''), 'Código');
+      wireCopy('#scCopyLink', api.joinLink(room ? room.room_code : (s ? s.room_code : '')), 'Enlace');
       if (q('#scStart')) q('#scStart').onclick = async () => {
         const r = await api.start();
         msg(r.ok ? '' : r.msg);
