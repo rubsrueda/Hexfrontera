@@ -23,13 +23,14 @@
     //     (protegida = propia a hexDist <= 2 de una ciudad emisora:
     //     comunicada por ruta vial a la capital y sin reconversión;
     //     corrección de Ruben 01-01-2027: cuentan las casillas, ej.
-    //     25 sin proteger / 16 protegidas = 1,56 > 1,25 → +0,05)
+    //     25 sin proteger / 16 protegidas = 1,56 > 1 → +0,05)
     //   BANCA: ratio = (deuda viva + oro obtenido por cambios/préstamos
     //     este turno) / ingresos totales por turno valorados en oro
-    //   ratio > 1,25 → +0,05 · ratio < 1 → −0,05 · entre 1 y 1,25 → 0
+    //   ratio > 1 → +0,05 · ratio < 1 → −0,05 · ratio = 1 → 0
+    //   (umbral bajado de 1,25 a 1 por Ruben, 01-01-2027: sin banda muerta)
     maxInflacion: 0.75,
     pasoTurno: 0.05,
-    umbralSube: 1.25,
+    umbralSube: 1,
     umbralBaja: 1,
     maxDeltaTurno: 0.10,           // suma de las dos presiones (para logs)
     logConsolaDev: false,
@@ -219,11 +220,11 @@
     return total;
   };
 
-  // Paso simétrico de un ratio (regla de Ruben): >1,25 sube, <1 baja.
+  // Paso simétrico de un ratio (regla de Ruben): >1 sube, <1 baja, =1 estable.
   HF.pasoRatioInflacion = function (ratio) {
     const cfg = HF.configInflacion || {};
     const paso = cfg.pasoTurno != null ? cfg.pasoTurno : 0.05;
-    const sube = cfg.umbralSube != null ? cfg.umbralSube : 1.25;
+    const sube = cfg.umbralSube != null ? cfg.umbralSube : 1;
     const baja = cfg.umbralBaja != null ? cfg.umbralBaja : 1;
     if (typeof ratio !== 'number' || isNaN(ratio)) return 0;
     if (ratio > sube) return paso;

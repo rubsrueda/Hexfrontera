@@ -75,7 +75,7 @@ ok(HF.redondeoProd(4.9) === 4 && HF.redondeoProd(4) === 4, 'redondeoProd = floor
     metricaInflacion: { ratioTerritorial: rT, ratioBanca: rB } });
   // Ambos ratios altos el mismo turno: se suman (+0,10).
   ok(Math.abs(HF.actualizarI_t(mk(2, 2, 0)) - 0.10) < 1e-9,
-    'territorio y banca >1,25 el mismo turno: +0,10');
+    'territorio y banca >1 el mismo turno: +0,10');
   // Expandirse sin banca: +0,05 territorial y −0,05 banca se compensan.
   ok(HF.actualizarI_t(mk(2, 0, 0.2)) === 0.2,
     'expandirse sin usar banca: estabilidad (0,2)');
@@ -85,17 +85,19 @@ ok(HF.redondeoProd(4.9) === 4 && HF.redondeoProd(4) === 4, 'redondeoProd = floor
   // Ambos gestionados: baja tanto como sube (−0,10).
   ok(Math.abs(HF.actualizarI_t(mk(0, 0, 0.2)) - 0.10) < 1e-9,
     'ambos ratios <1: −0,10 (simetría)');
-  // Banda 1–1,25: sin cambio por ese ratio.
-  ok(HF.actualizarI_t(mk(1.25, 1, 0.2)) === 0.2,
-    'ratios en banda 1–1,25: sin cambio');
-  ok(Math.abs(HF.actualizarI_t(mk(1.26, 1, 0.2)) - 0.25) < 1e-9,
-    'ratio 1,26 supera 1,25: +0,05');
+  // Umbral único en 1 (Ruben, 01-01-2027): =1 estable, >1 salta.
+  ok(HF.actualizarI_t(mk(1, 1, 0.2)) === 0.2,
+    'ratios =1: sin cambio');
+  ok(Math.abs(HF.actualizarI_t(mk(1.01, 1, 0.2)) - 0.25) < 1e-9,
+    'ratio 1,01 supera 1: +0,05');
+  ok(Math.abs(HF.actualizarI_t(mk(1, 1.01, 0.2)) - 0.25) < 1e-9,
+    'ratio banca 1,01 supera 1: +0,05');
   // Ejemplo de Ruben: ingresos 70 oro, obtiene 100 por cambios.
   ok(Math.abs(HF.pasoRatioInflacion(100 / 70) - 0.05) < 1e-9,
-    'ejemplo Ruben: 100/70 = 1,43 > 1,25 → +0,05 por banca');
+    'ejemplo Ruben: 100/70 = 1,43 > 1 → +0,05 por banca');
   // Ejemplo de Ruben (01-01-2027): territorio por casillas, no ciudades.
   ok(Math.abs(HF.pasoRatioInflacion(25 / 16) - 0.05) < 1e-9,
-    'ejemplo Ruben: 25 sin proteger / 16 protegidas = 1,56 > 1,25 → +0,05 por territorio');
+    'ejemplo Ruben: 25 sin proteger / 16 protegidas = 1,56 > 1 → +0,05 por territorio');
   // Topes.
   ok(HF.actualizarI_t(mk(9, 9, 0.74)) === 0.75, 'I_t no pasa del tope 0.75');
   ok(HF.actualizarI_t(mk(0, 0, 0.01)) === 0, 'I_t no baja de 0');

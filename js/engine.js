@@ -6,7 +6,7 @@
       reconversionTurnosBase: 3,
       maxInflacion: 0.75,
       pasoTurno: 0.05,
-      umbralSube: 1.25,
+      umbralSube: 1,
       umbralBaja: 1,
       maxDeltaTurno: 0.10,
       logConsolaDev: false,
