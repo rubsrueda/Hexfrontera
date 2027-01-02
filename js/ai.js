@@ -1211,7 +1211,9 @@
         if (d < bd) { bd = d; ctx.warTarget = si; }
       }
     }
-    ctx.offensive = !!(ctx.contactTurn && ctx.enemy != null && ctx.warTarget != null);
+    ctx.closing = !!(ctx.enemy != null && enemyCities.length && (g.turn >= 20 || (g.turn >= 15 && enemyCities.length <= 2)));
+    if (ctx.closing) ctx.stance = 'attack';
+    ctx.offensive = !!(ctx.enemy != null && ctx.warTarget != null && (ctx.contactTurn || ctx.closing));
     ctx.myBastions = [];
     eachCell(g, (c, i) => { if (c.o === me && c.b === B.BASTION) ctx.myBastions.push(i); });
     ctx.maxBastions = Math.max(2, Math.min(4, 1 + Math.floor((ctx.mySettles.length || 1) / 4)));
@@ -1827,7 +1829,7 @@
       const deadNow = lethal(cellDefense(g, ci, u), ctx.threat.dangerNow[ci], ctx.threat.elite[ci]);
       if (!deadNow) {
         const goal = g.cells[ctx.warTarget];
-        if (goal) s += (HEX(c, goal) - HEX(t, goal)) * 3.2;
+        if (goal) s += (HEX(c, goal) - HEX(t, goal)) * (ctx.closing ? 5 : 3.2);
       }
     }
     // Fase B (contacto/push, brecha): sostener línea, bases duras y economía;
@@ -1866,7 +1868,7 @@
       if (countAdjacent(g, to, x => x.o === me) > 0) s += 4;
       // Fase 3: el valor de expandirse se ajusta al perfil del mapa y a cuánto
       // nos falta para el objetivo territorial.
-      s *= (ctx.expandBias || 1);
+      s *= (ctx.expandBias || 1); if (ctx.closing) s -= 10;
       // Fase B: apertura/pre-contacto - si va detrás de ritmo/territorio y no hay
       // amenaza letal ni déficit crítico, inclinarse a casillas útiles.
       const stB = ctx.phaseB;
@@ -1926,7 +1928,7 @@
     if (cut) s += cut * 1.8;
     const raid = ctx.raid && ctx.raid[ci];
     if (raid && raid.goal === to) s += 45;
-    if (ctx.warTarget === to) s += 20;       // objetivo ofensivo común
+    if (ctx.warTarget === to) s += ctx.closing ? 40 : 20;
 
     // Exposición tras ocupar la casilla.
     const defAfter = cellDefense(g, to, u);
