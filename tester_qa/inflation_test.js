@@ -93,6 +93,9 @@ ok(HF.redondeoProd(4.9) === 4 && HF.redondeoProd(4) === 4, 'redondeoProd = floor
   // Ejemplo de Ruben: ingresos 70 oro, obtiene 100 por cambios.
   ok(Math.abs(HF.pasoRatioInflacion(100 / 70) - 0.05) < 1e-9,
     'ejemplo Ruben: 100/70 = 1,43 > 1,25 → +0,05 por banca');
+  // Ejemplo de Ruben (01-01-2027): territorio por casillas, no ciudades.
+  ok(Math.abs(HF.pasoRatioInflacion(25 / 16) - 0.05) < 1e-9,
+    'ejemplo Ruben: 25 sin proteger / 16 protegidas = 1,56 > 1,25 → +0,05 por territorio');
   // Topes.
   ok(HF.actualizarI_t(mk(9, 9, 0.74)) === 0.75, 'I_t no pasa del tope 0.75');
   ok(HF.actualizarI_t(mk(0, 0, 0.01)) === 0, 'I_t no baja de 0');
@@ -203,7 +206,9 @@ function makeGame() {
   g.turn = 2;
   f.inflacion = 0.2;
   HF.startTurn(g, f);
-  ok(f.metricaInflacion && f.metricaInflacion.ratioTerritorial === 0 &&
+  ok(f.metricaInflacion && f.metricaInflacion.ratioTerritorial < 1 &&
+     f.metricaInflacion.ratioTerritorial ===
+       f.metricaInflacion.casillasEnInflacion / f.metricaInflacion.casillasCubiertasPropias &&
      f.metricaInflacion.ratioBanca === 0,
     `startTurn mide los ratios (terr ${f.metricaInflacion && f.metricaInflacion.ratioTerritorial}, banca ${f.metricaInflacion && f.metricaInflacion.ratioBanca})`);
   ok(Math.abs(f.inflacion - 0.10) < 1e-9,
@@ -311,6 +316,8 @@ function makeGame() {
      m.totalCasillas === cob.totalCasillas &&
      Math.abs(m.ratioInflacion - cob.sinCubrir.length / cob.totalCasillas) < 1e-12,
     'la métrica coincide exactamente con la cobertura pintada');
+  ok(Math.abs(m.ratioTerritorial - cob.sinCubrir.length / cob.cubiertas.length) < 1e-12,
+    `ratio territorial = casillas sin proteger/protegidas (${m.ratioTerritorial})`);
   // Ciudad comunicada en reconversión: deja de emitir y de proteger.
   comunicada.reconversionRestante = 2;
   const cob2 = HF.coberturaInflacion(g, f);

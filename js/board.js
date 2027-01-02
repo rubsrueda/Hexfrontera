@@ -1927,7 +1927,7 @@
           (en ? 'Inflation ' : 'Inflación ') + Math.round((fMe.inflacion || 0) * 100) + '%' + flecha]);
         rows.push([null, 'rgba(244,239,234,.85)',
           (en ? 'Territory ' : 'Territorio ') + fmtR(mI.ratioTerritorial) +
-          ' (' + mI.ciudadesSinGestionar + '/' + mI.ciudadesGestionadas + ') ' + signo(causa.territorial || 0)]);
+          ' (' + mI.casillasEnInflacion + '/' + mI.casillasCubiertasPropias + ') ' + signo(causa.territorial || 0)]);
         rows.push([null, 'rgba(244,239,234,.85)',
           (en ? 'Bank ' : 'Banca ') + fmtR(mI.ratioBanca) +
           ' (' + Math.round(mI.deudaViva + mI.oroObtenidoBanca) + '/' + Math.round(mI.ingresosOro) + ') ' + signo(causa.banca || 0)]);

@@ -19,9 +19,11 @@
     // ratios simétricos, cada uno mueve I ±0,05/turno y se suman solo si
     // ocurren el mismo turno. Tope 0,75: llegar ahí es ignorar las
     // señales; gestionando, baja tanto como sube.
-    //   TERRITORIO: ratio = ciudades sin gestionar / ciudades gestionadas
-    //     (gestionada = emisora: comunicada por ruta vial a la capital y
-    //     sin reconversión; sin gestionar = el resto de ciudades propias)
+    //   TERRITORIO: ratio = casillas sin proteger / casillas protegidas
+    //     (protegida = propia a hexDist <= 2 de una ciudad emisora:
+    //     comunicada por ruta vial a la capital y sin reconversión;
+    //     corrección de Ruben 01-01-2027: cuentan las casillas, ej.
+    //     25 sin proteger / 16 protegidas = 1,56 > 1,25 → +0,05)
     //   BANCA: ratio = (deuda viva + oro obtenido por cambios/préstamos
     //     este turno) / ingresos totales por turno valorados en oro
     //   ratio > 1,25 → +0,05 · ratio < 1 → −0,05 · entre 1 y 1,25 → 0
@@ -253,9 +255,11 @@
     out.ratioInflacion = cob.totalCasillas > 0 ? cob.sinCubrir.length / cob.totalCasillas : 0;
     out.ciudadesGestionadas = cob.emisores.length;
     out.ciudadesSinGestionar = cob.ciudadesNoEmisoras.length;
-    out.ratioTerritorial = out.ciudadesGestionadas > 0
-      ? out.ciudadesSinGestionar / out.ciudadesGestionadas
-      : (out.ciudadesSinGestionar > 0 ? Infinity : 0);
+    // Ratio territorial por casillas (Ruben, 01-01-2027): sin proteger /
+    // protegidas. Sin ninguna protegida y con territorio propio, infinito.
+    out.ratioTerritorial = out.casillasCubiertasPropias > 0
+      ? out.casillasEnInflacion / out.casillasCubiertasPropias
+      : (out.casillasEnInflacion > 0 ? Infinity : 0);
     out.deudaViva = HF.deudaVivaInflacion(g, f);
     const pendiente = typeof f.volumenBancaPendiente === 'number' && isFinite(f.volumenBancaPendiente)
       ? Math.max(0, f.volumenBancaPendiente) : 0;

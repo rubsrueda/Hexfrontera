@@ -488,7 +488,11 @@
           </div>
           <div style="display:flex;align-items:stretch;gap:8px;margin-top:6px">
             <label class="small" style="display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0">Cantidad que entrego:
-              <input id="bankQty" type="number" min="1" step="1" value="1" inputmode="numeric" style="width:90px;flex:0 1 90px;min-width:64px">
+              <input id="bankQty" type="number" min="1" step="1" value="1" inputmode="numeric" style="width:70px;flex:0 1 70px;min-width:52px">
+              <span style="display:flex;flex-direction:column;gap:2px;flex:0 0 auto">
+                <button type="button" id="bankQtyUp" aria-label="Subir cantidad" style="padding:1px 9px;line-height:1.1;font-size:0.8em;cursor:pointer">▲</button>
+                <button type="button" id="bankQtyDown" aria-label="Bajar cantidad" style="padding:1px 9px;line-height:1.1;font-size:0.8em;cursor:pointer">▼</button>
+              </span>
             </label>
             <button id="bankOk" class="pri" style="flex:0 0 auto;min-width:104px;padding:10px 14px;font-weight:700" disabled>Cambiar</button>
           </div>
@@ -541,6 +545,14 @@
           b.onclick = () => { getRes = b.dataset.res; setSel('bank-get', getRes, true); paint(); };
         });
         inp.oninput = paint;
+        // Flechas subir/bajar cantidad (Ruben, 01-01-2027): en móvil el
+        // input numérico no muestra las suyas; estas siempre están.
+        const stepQty = d => {
+          inp.value = Math.max(1, Math.floor(+inp.value || 0) + d);
+          paint();
+        };
+        m.querySelector('#bankQtyUp').onclick = () => stepQty(1);
+        m.querySelector('#bankQtyDown').onclick = () => stepQty(-1);
         paint();
         ok.onclick = () => {
           const qty = Math.max(1, Math.floor(+inp.value || 0));
